@@ -144,6 +144,7 @@ export interface InvoiceItem {
   quantity: number;
   unit_price: number;
   total: number;
+  includes: string[];
 }
 
 export interface Order {
@@ -158,6 +159,7 @@ export interface Order {
   state: string;
   status: string;
   formation_date: string;
+  includes: string[];
   created_at: string;
 }
 

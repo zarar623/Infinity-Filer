@@ -143,13 +143,25 @@ export default function InvoiceDetail() {
                 </thead>
                 <tbody>
                   {items.map((item) => (
-                    <tr key={item.id} className="border-b">
-                      <td className="p-2">{item.description}</td>
-                      <td className="p-2">{item.state}</td>
-                      <td className="p-2 text-right">{item.quantity}</td>
-                      <td className="p-2 text-right">${Number(item.unit_price).toFixed(2)}</td>
-                      <td className="p-2 text-right">${Number(item.total).toFixed(2)}</td>
-                    </tr>
+                    <>
+                      <tr key={item.id} className="border-b">
+                        <td className="p-2">{item.description}</td>
+                        <td className="p-2">{item.state}</td>
+                        <td className="p-2 text-right">{item.quantity}</td>
+                        <td className="p-2 text-right">${Number(item.unit_price).toFixed(2)}</td>
+                        <td className="p-2 text-right">${Number(item.total).toFixed(2)}</td>
+                      </tr>
+                      {item.includes && item.includes.length > 0 && (
+                        <tr key={`${item.id}-inc`}>
+                          <td colSpan={5} className="px-2 pb-2">
+                            <div className="p-2 rounded bg-accent/30 text-xs">
+                              <span className="font-medium text-muted-foreground">What's Included: </span>
+                              {item.includes.join(" | ")}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </>
                   ))}
                 </tbody>
               </table>

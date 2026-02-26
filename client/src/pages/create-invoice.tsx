@@ -18,6 +18,7 @@ interface LineItem {
   quantity: number;
   unit_price: number;
   service_id: number | null;
+  includes: string[];
 }
 
 export default function CreateInvoice() {
@@ -27,7 +28,7 @@ export default function CreateInvoice() {
   const { data: services = [] } = useQuery<Service[]>({ queryKey: ["/api/services"] });
 
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
-  const [items, setItems] = useState<LineItem[]>([{ description: "", state: "", quantity: 1, unit_price: 0, service_id: null }]);
+  const [items, setItems] = useState<LineItem[]>([{ description: "", state: "", quantity: 1, unit_price: 0, service_id: null, includes: [] }]);
   const [discountPercentage, setDiscountPercentage] = useState(0);
   const [discountAmount, setDiscountAmount] = useState(0);
   const [discountNote, setDiscountNote] = useState("");
@@ -38,7 +39,7 @@ export default function CreateInvoice() {
   const discCalc = discountPercentage > 0 ? subtotal * (discountPercentage / 100) : discountAmount;
   const total = subtotal - discCalc;
 
-  const addItem = () => setItems([...items, { description: "", state: "", quantity: 1, unit_price: 0, service_id: null }]);
+  const addItem = () => setItems([...items, { description: "", state: "", quantity: 1, unit_price: 0, service_id: null, includes: [] }]);
   const removeItem = (index: number) => setItems(items.filter((_, i) => i !== index));
 
   const updateItem = (index: number, field: string, value: any) => {
@@ -58,6 +59,7 @@ export default function CreateInvoice() {
         quantity: 1,
         unit_price: totalPrice,
         service_id: service.id,
+        includes: service.includes || [],
       };
       setItems(updated);
     }
@@ -73,6 +75,7 @@ export default function CreateInvoice() {
         unit_price: item.unit_price,
         total: item.quantity * item.unit_price,
         service_id: item.service_id,
+        includes: item.includes || [],
       }));
       const res = await apiRequest("POST", "/api/invoices", {
         customer_id: selectedCustomer.id,
@@ -182,6 +185,16 @@ export default function CreateInvoice() {
                       <Input type="number" min={0} step="0.01" value={item.unit_price} onChange={(e) => updateItem(index, "unit_price", Number(e.target.value))} data-testid={`input-item-price-${index}`} />
                     </div>
                   </div>
+                  {item.includes && item.includes.length > 0 && (
+                    <div className="p-2 rounded bg-accent/50">
+                      <Label className="text-xs text-muted-foreground">What's Included</Label>
+                      <ul className="list-disc list-inside mt-1">
+                        {item.includes.map((inc, i) => (
+                          <li key={i} className="text-xs text-muted-foreground">{inc}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                   <p className="text-sm font-medium text-right">Line Total: ${(item.quantity * item.unit_price).toFixed(2)}</p>
                 </div>
               ))}

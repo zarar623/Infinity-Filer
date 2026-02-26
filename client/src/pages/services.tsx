@@ -28,8 +28,9 @@ export default function Services() {
     state_fee: 0, agent_fee: 0, unique_address: 0, vyke_number: 0,
     service_charges: 0, annual_report_fee: 0, annual_report_deadline: "",
     state_tax_rate: "", federal_tax: "", additional_requirements: "",
-    annual_franchise_tax: 0,
+    annual_franchise_tax: 0, includes: [] as string[],
   });
+  const [newInclude, setNewInclude] = useState("");
 
   const [bundleForm, setBundleForm] = useState({ name: "", description: "", discount_percentage: 0, discount_amount: 0, service_ids: [] as number[] });
 
@@ -93,29 +94,35 @@ export default function Services() {
         return;
       }
 
-      const servicesData = json.map(row => ({
-        name: row["Service Name"] || "LLC Formation",
-        category: row["Category"] || "LLC Formation",
-        type: "state_specific",
-        state: row["State"] || "",
-        state_fee: Number(row["State Fee"]) || 0,
-        agent_fee: Number(row["Agent Fee"]) || 0,
-        unique_address: Number(row["Unique Address"]) || 0,
-        vyke_number: Number(row["Vyke Number"]) || 0,
-        service_charges: Number(row["Service Charges"]) || 0,
-        annual_report_fee: Number(row["Annual Report Fee"]) || 0,
-        annual_report_deadline: row["Annual Report Deadline"] || "",
-        state_tax_rate: row["State Tax Rate"] || "",
-        federal_tax: row["Federal Tax"] || "",
-        additional_requirements: row["Additional Requirements"] || "",
-        warnings: [],
-        includes: [],
-        high_alert: false,
-        recommended: false,
-        tax_free: false,
-        annual_franchise_tax: Number(row["Annual Franchise Tax"]) || 0,
-        is_active: true,
-      }));
+      const servicesData = json.map(row => {
+        const includesRaw = row["What's Included"] || row["Whats Included"] || "";
+        const includesArr = typeof includesRaw === "string" && includesRaw.trim()
+          ? includesRaw.split("|").map((s: string) => s.trim()).filter(Boolean)
+          : [];
+        return {
+          name: row["Service Name"] || "LLC Formation",
+          category: row["Category"] || "LLC Formation",
+          type: "state_specific",
+          state: row["State"] || "",
+          state_fee: Number(row["State Fee"]) || 0,
+          agent_fee: Number(row["Agent Fee"]) || 0,
+          unique_address: Number(row["Unique Address"]) || 0,
+          vyke_number: Number(row["Vyke Number"]) || 0,
+          service_charges: Number(row["Service Charges"]) || 0,
+          annual_report_fee: Number(row["Annual Report Fee"]) || 0,
+          annual_report_deadline: row["Annual Report Deadline"] || "",
+          state_tax_rate: row["State Tax Rate"] || "",
+          federal_tax: row["Federal Tax"] || "",
+          additional_requirements: row["Additional Requirements"] || "",
+          warnings: [],
+          includes: includesArr,
+          high_alert: false,
+          recommended: false,
+          tax_free: false,
+          annual_franchise_tax: Number(row["Annual Franchise Tax"]) || 0,
+          is_active: true,
+        };
+      });
 
       await apiRequest("POST", "/api/services/bulk", { services: servicesData });
       queryClient.invalidateQueries({ queryKey: ["/api/services"] });
@@ -128,7 +135,7 @@ export default function Services() {
   const downloadTemplate = async () => {
     const XLSX = await import("xlsx");
     const templateData = [
-      { "Service Name": "LLC Formation", "Category": "LLC Formation", "State": "Wyoming", "State Fee": 104, "Agent Fee": 25, "Unique Address": 49, "Vyke Number": 20, "Service Charges": 50, "Annual Report Fee": 60, "Annual Report Deadline": "Anniversary month", "State Tax Rate": "0%", "Federal Tax": "Pass-through", "Additional Requirements": "", "Annual Franchise Tax": 0 }
+      { "Service Name": "LLC Formation", "Category": "LLC Formation", "State": "Wyoming", "State Fee": 104, "Agent Fee": 25, "Unique Address": 49, "Vyke Number": 20, "Service Charges": 50, "Annual Report Fee": 60, "Annual Report Deadline": "Anniversary month", "State Tax Rate": "0%", "Federal Tax": "Pass-through", "Additional Requirements": "", "Annual Franchise Tax": 0, "What's Included": "EIN Number | Operating Agreement | Registered Agent (1 Year) | Company Formation | Unique Address | Vyke Phone Number" }
     ];
     const ws = XLSX.utils.json_to_sheet(templateData);
     const wb = XLSX.utils.book_new();
@@ -232,6 +239,42 @@ export default function Services() {
                   <div><Label className="text-xs">Federal Tax</Label><Input value={form.federal_tax} onChange={(e) => setForm({ ...form, federal_tax: e.target.value })} /></div>
                 </div>
                 <div><Label className="text-xs">Additional Requirements</Label><Input value={form.additional_requirements} onChange={(e) => setForm({ ...form, additional_requirements: e.target.value })} /></div>
+                <div>
+                  <Label className="text-xs">What's Included in Package</Label>
+                  <div className="flex items-center gap-2 mt-1">
+                    <Input
+                      value={newInclude}
+                      onChange={(e) => setNewInclude(e.target.value)}
+                      placeholder="e.g. EIN Number, Operating Agreement..."
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && newInclude.trim()) {
+                          e.preventDefault();
+                          setForm({ ...form, includes: [...form.includes, newInclude.trim()] });
+                          setNewInclude("");
+                        }
+                      }}
+                      data-testid="input-include-item"
+                    />
+                    <Button type="button" size="sm" variant="secondary" onClick={() => {
+                      if (newInclude.trim()) {
+                        setForm({ ...form, includes: [...form.includes, newInclude.trim()] });
+                        setNewInclude("");
+                      }
+                    }} data-testid="button-add-include">
+                      <Plus className="h-4 w-4" />
+                    </Button>
+                  </div>
+                  {form.includes.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {form.includes.map((inc, i) => (
+                        <span key={i} className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded-md bg-accent">
+                          {inc}
+                          <button onClick={() => setForm({ ...form, includes: form.includes.filter((_, idx) => idx !== i) })} className="text-muted-foreground hover:text-foreground">x</button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <Button className="w-full" onClick={() => createMutation.mutate()} disabled={!form.name || createMutation.isPending}>
                   {createMutation.isPending ? "Saving..." : "Save Service"}
                 </Button>
@@ -297,6 +340,14 @@ export default function Services() {
                             <span className="text-sm font-semibold">Total: ${totalPkg.toFixed(2)}</span>
                           </div>
                           {service.annual_report_deadline && <p className="text-xs text-muted-foreground mt-1">Annual Report: {service.annual_report_deadline} | Fee: ${Number(service.annual_report_fee).toFixed(2)}</p>}
+                          {service.includes && service.includes.length > 0 && (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              <span className="text-xs font-medium text-muted-foreground">Includes:</span>
+                              {service.includes.map((inc, i) => (
+                                <span key={i} className="text-xs px-1.5 py-0.5 rounded bg-accent">{inc}</span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                         <Button size="icon" variant="ghost" onClick={() => { if (confirm("Delete?")) deleteMutation.mutate(service.id); }}>
                           <Trash2 className="h-4 w-4" />

@@ -192,6 +192,7 @@ export class SupabaseStorage implements IStorage {
       await supabase.from("invoice_items").insert(invoiceItems);
     }
 
+    const allIncludes = items.flatMap((item: any) => item.includes || []);
     await supabase.from("orders").insert({
       order_number: orderNumber,
       invoice_id: invoice.id,
@@ -202,6 +203,7 @@ export class SupabaseStorage implements IStorage {
       service_type: items[0]?.description || "",
       state: items[0]?.state || "",
       status: "pending",
+      includes: allIncludes,
     });
 
     return invoice;

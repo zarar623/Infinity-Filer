@@ -107,6 +107,16 @@ export default function OrderDetail() {
               </Link>
             </div>
             <div><p className="text-xs text-muted-foreground">Created</p><p className="text-sm">{new Date(order.created_at).toLocaleDateString()}</p></div>
+            {order.includes && order.includes.length > 0 && (
+              <div>
+                <p className="text-xs text-muted-foreground mb-1">What's Included</p>
+                <ul className="list-disc list-inside space-y-0.5">
+                  {order.includes.map((inc, i) => (
+                    <li key={i} className="text-xs text-foreground">{inc}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div>
               <Label className="text-xs">Formation Date</Label>
               <Input

@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { ArrowLeft, Plus, FileText, StickyNote, Calendar, Download, Trash2, Upload, CloudOff, Cloud } from "lucide-react";
+import { ArrowLeft, Plus, FileText, StickyNote, Calendar, Download, Trash2, Upload, CloudOff, Cloud, Eye } from "lucide-react";
 import type { Order, OrderNote, OrderDocument, Invoice, InvoiceItem } from "@shared/schema";
 
 export default function OrderDetail() {
@@ -295,20 +295,34 @@ export default function OrderDetail() {
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         {doc.dropbox_path && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8"
-                            onClick={() => window.open(`/api/orders/${id}/documents/${doc.id}/download`, "_blank")}
-                            data-testid={`button-download-doc-${doc.id}`}
-                          >
-                            <Download className="h-4 w-4" />
-                          </Button>
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8"
+                              title="Preview"
+                              onClick={() => window.open(`/api/orders/${id}/documents/${doc.id}/preview`, "_blank")}
+                              data-testid={`button-preview-doc-${doc.id}`}
+                            >
+                              <Eye className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8"
+                              title="Download"
+                              onClick={() => window.open(`/api/orders/${id}/documents/${doc.id}/download`, "_blank")}
+                              data-testid={`button-download-doc-${doc.id}`}
+                            >
+                              <Download className="h-4 w-4" />
+                            </Button>
+                          </>
                         )}
                         <Button
                           variant="ghost"
                           size="icon"
                           className="h-8 w-8 text-destructive hover:text-destructive"
+                          title="Delete"
                           onClick={() => { if (confirm("Delete this document?")) deleteMutation.mutate(doc.id); }}
                           data-testid={`button-delete-doc-${doc.id}`}
                         >

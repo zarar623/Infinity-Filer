@@ -11,6 +11,7 @@ import {
   deleteFromDropbox, disconnectDropbox
 } from "./dropbox";
 import path from "path";
+import mime from "mime-types";
 
 const upload = multer({ storage: multer.memoryStorage() });
 
@@ -268,8 +269,34 @@ export async function registerRoutes(
       if (!doc.dropbox_path) return res.status(404).json({ message: "File not stored in Dropbox" });
 
       const { buffer, name } = await downloadFromDropbox(doc.dropbox_path);
-      res.setHeader("Content-Disposition", `attachment; filename="${doc.document_name || name}"`);
-      res.setHeader("Content-Type", "application/octet-stream");
+      const ext = path.extname(doc.file_name || name);
+      const downloadName = doc.document_name
+        ? (doc.document_name.includes(".") ? doc.document_name : `${doc.document_name}${ext}`)
+        : name;
+      const contentType = mime.lookup(ext) || "application/octet-stream";
+
+      res.setHeader("Content-Disposition", `attachment; filename="${downloadName}"`);
+      res.setHeader("Content-Type", contentType);
+      res.send(buffer);
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
+  app.get("/api/orders/:orderId/documents/:docId/preview", async (req, res) => {
+    try {
+      const docs = await storage.getOrderDocuments(Number(req.params.orderId));
+      const doc = docs.find(d => d.id === Number(req.params.docId));
+      if (!doc) return res.status(404).json({ message: "Document not found" });
+      if (!doc.dropbox_path) return res.status(404).json({ message: "File not stored in Dropbox" });
+
+      const { buffer, name } = await downloadFromDropbox(doc.dropbox_path);
+      const ext = path.extname(doc.file_name || name).toLowerCase();
+      const contentType = mime.lookup(ext) || "application/octet-stream";
+      const fileName = doc.document_name
+        ? (doc.document_name.includes(".") ? doc.document_name : `${doc.document_name}${ext}`)
+        : name;
+
+      res.setHeader("Content-Disposition", `inline; filename="${fileName}"`);
+      res.setHeader("Content-Type", contentType);
       res.send(buffer);
     } catch (e) { res.status(500).json({ message: (e as Error).message }); }
   });

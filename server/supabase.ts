@@ -1,0 +1,202 @@
+import { createClient } from "@supabase/supabase-js";
+
+const supabaseUrl = process.env.SUPABASE_URL!;
+const supabaseKey = process.env.SUPABASE_ANON_KEY!;
+
+export const supabase = createClient(supabaseUrl, supabaseKey);
+
+export async function initializeDatabase() {
+  const tables = [
+    `CREATE TABLE IF NOT EXISTS customers (
+      id SERIAL PRIMARY KEY,
+      company_name TEXT NOT NULL DEFAULT '',
+      individual_name TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL DEFAULT '',
+      phone TEXT NOT NULL DEFAULT '',
+      country TEXT DEFAULT '',
+      state TEXT DEFAULT '',
+      address TEXT DEFAULT '',
+      referred_by TEXT DEFAULT '',
+      notes TEXT DEFAULT '',
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )`,
+    `CREATE TABLE IF NOT EXISTS services (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL,
+      type TEXT DEFAULT 'state_specific',
+      state TEXT DEFAULT '',
+      state_fee NUMERIC DEFAULT 0,
+      agent_fee NUMERIC DEFAULT 0,
+      unique_address NUMERIC DEFAULT 0,
+      vyke_number NUMERIC DEFAULT 0,
+      service_charges NUMERIC DEFAULT 0,
+      annual_report_fee NUMERIC DEFAULT 0,
+      annual_report_deadline TEXT DEFAULT '',
+      state_tax_rate TEXT DEFAULT '',
+      federal_tax TEXT DEFAULT '',
+      additional_requirements TEXT DEFAULT '',
+      warnings JSONB DEFAULT '[]',
+      includes JSONB DEFAULT '[]',
+      high_alert BOOLEAN DEFAULT false,
+      recommended BOOLEAN DEFAULT false,
+      tax_free BOOLEAN DEFAULT false,
+      annual_franchise_tax NUMERIC DEFAULT 0,
+      is_active BOOLEAN DEFAULT true,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )`,
+    `CREATE TABLE IF NOT EXISTS bundle_packages (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      discount_percentage NUMERIC DEFAULT 0,
+      discount_amount NUMERIC DEFAULT 0,
+      is_active BOOLEAN DEFAULT true,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )`,
+    `CREATE TABLE IF NOT EXISTS bundle_items (
+      id SERIAL PRIMARY KEY,
+      bundle_id INTEGER REFERENCES bundle_packages(id) ON DELETE CASCADE,
+      service_id INTEGER REFERENCES services(id) ON DELETE CASCADE,
+      service_name TEXT DEFAULT ''
+    )`,
+    `CREATE TABLE IF NOT EXISTS invoices (
+      id SERIAL PRIMARY KEY,
+      invoice_number TEXT NOT NULL UNIQUE,
+      order_number TEXT NOT NULL UNIQUE,
+      customer_id INTEGER REFERENCES customers(id),
+      customer_name TEXT NOT NULL,
+      company_name TEXT NOT NULL,
+      customer_email TEXT NOT NULL,
+      customer_phone TEXT NOT NULL,
+      subtotal NUMERIC DEFAULT 0,
+      discount_amount NUMERIC DEFAULT 0,
+      discount_percentage NUMERIC DEFAULT 0,
+      discount_note TEXT DEFAULT '',
+      total NUMERIC DEFAULT 0,
+      status TEXT DEFAULT 'pending',
+      notes TEXT DEFAULT '',
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      due_date TEXT DEFAULT ''
+    )`,
+    `CREATE TABLE IF NOT EXISTS invoice_items (
+      id SERIAL PRIMARY KEY,
+      invoice_id INTEGER REFERENCES invoices(id) ON DELETE CASCADE,
+      service_id INTEGER,
+      description TEXT NOT NULL,
+      state TEXT DEFAULT '',
+      quantity INTEGER DEFAULT 1,
+      unit_price NUMERIC DEFAULT 0,
+      total NUMERIC DEFAULT 0
+    )`,
+    `CREATE TABLE IF NOT EXISTS orders (
+      id SERIAL PRIMARY KEY,
+      order_number TEXT NOT NULL,
+      invoice_id INTEGER REFERENCES invoices(id),
+      invoice_number TEXT DEFAULT '',
+      customer_id INTEGER REFERENCES customers(id),
+      customer_name TEXT NOT NULL,
+      company_name TEXT NOT NULL,
+      service_type TEXT DEFAULT '',
+      state TEXT DEFAULT '',
+      status TEXT DEFAULT 'pending',
+      formation_date TEXT DEFAULT '',
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )`,
+    `CREATE TABLE IF NOT EXISTS order_notes (
+      id SERIAL PRIMARY KEY,
+      order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
+      header TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )`,
+    `CREATE TABLE IF NOT EXISTS order_documents (
+      id SERIAL PRIMARY KEY,
+      order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
+      file_name TEXT NOT NULL,
+      file_path TEXT DEFAULT '',
+      dropbox_path TEXT DEFAULT '',
+      uploaded_at TIMESTAMPTZ DEFAULT NOW()
+    )`,
+    `CREATE TABLE IF NOT EXISTS reminders (
+      id SERIAL PRIMARY KEY,
+      customer_id INTEGER REFERENCES customers(id),
+      customer_name TEXT DEFAULT '',
+      company_name TEXT DEFAULT '',
+      order_id INTEGER,
+      type TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      due_date TEXT NOT NULL,
+      state TEXT DEFAULT '',
+      entity_type TEXT DEFAULT '',
+      status TEXT DEFAULT 'pending',
+      sent_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )`,
+    `CREATE TABLE IF NOT EXISTS smtp_accounts (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      host TEXT NOT NULL,
+      port INTEGER DEFAULT 587,
+      username TEXT NOT NULL,
+      password TEXT NOT NULL,
+      is_default BOOLEAN DEFAULT false,
+      is_active BOOLEAN DEFAULT true,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )`,
+    `CREATE TABLE IF NOT EXISTS email_logs (
+      id SERIAL PRIMARY KEY,
+      smtp_account_id INTEGER REFERENCES smtp_accounts(id),
+      from_email TEXT NOT NULL,
+      to_emails JSONB DEFAULT '[]',
+      subject TEXT NOT NULL,
+      body TEXT DEFAULT '',
+      status TEXT DEFAULT 'sent',
+      sent_at TIMESTAMPTZ DEFAULT NOW()
+    )`,
+    `CREATE TABLE IF NOT EXISTS company_settings (
+      id SERIAL PRIMARY KEY,
+      company_name TEXT DEFAULT 'Infinity Filer',
+      address TEXT DEFAULT '',
+      phone TEXT DEFAULT '',
+      whatsapp TEXT DEFAULT '',
+      support_email TEXT DEFAULT '',
+      bank_name TEXT DEFAULT '',
+      account_holder TEXT DEFAULT '',
+      account_number TEXT DEFAULT '',
+      iban TEXT DEFAULT '',
+      logo_url TEXT DEFAULT '',
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    )`
+  ];
+
+  for (const sql of tables) {
+    const { error } = await supabase.rpc('exec_sql', { sql_query: sql }).maybeSingle();
+    if (error) {
+      const { error: err2 } = await supabase.from('_init').select('*').limit(0);
+      console.log(`Note: Table creation via RPC not available, using direct queries. Ensure tables exist in Supabase.`);
+      break;
+    }
+  }
+
+  await seedCompanySettings();
+}
+
+async function seedCompanySettings() {
+  const { data } = await supabase.from("company_settings").select("id").limit(1);
+  if (!data || data.length === 0) {
+    await supabase.from("company_settings").insert({
+      company_name: "Infinity Filer",
+      address: "Zyarat Rd, Khanna Pull, Islamabad, Pakistan",
+      phone: "+923203682461",
+      whatsapp: "+923203682461",
+      support_email: "support@infinityfiler.com",
+      bank_name: "Meezan Bank Limited",
+      account_holder: "ZARAR",
+      account_number: "00300108188443",
+      iban: "PK45MEZN0000300108188443",
+    });
+  }
+}

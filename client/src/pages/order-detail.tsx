@@ -1,0 +1,205 @@
+import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useRoute, Link } from "wouter";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useToast } from "@/hooks/use-toast";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { ArrowLeft, Plus, FileText, StickyNote, Calendar } from "lucide-react";
+import type { Order, OrderNote, OrderDocument, Invoice, InvoiceItem } from "@shared/schema";
+
+export default function OrderDetail() {
+  const [, params] = useRoute("/orders/:id");
+  const id = Number(params?.id);
+  const { toast } = useToast();
+
+  const [noteHeader, setNoteHeader] = useState("");
+  const [noteDesc, setNoteDesc] = useState("");
+
+  const { data: order, isLoading } = useQuery<Order>({ queryKey: [`/api/orders/${id}`], enabled: !!id });
+  const { data: notes = [] } = useQuery<OrderNote[]>({ queryKey: [`/api/orders/${id}/notes`], enabled: !!id });
+  const { data: documents = [] } = useQuery<OrderDocument[]>({ queryKey: [`/api/orders/${id}/documents`], enabled: !!id });
+  const { data: invoice } = useQuery<Invoice>({
+    queryKey: [`/api/invoices/${order?.invoice_id}`],
+    enabled: !!order?.invoice_id,
+  });
+  const { data: invoiceItems = [] } = useQuery<InvoiceItem[]>({
+    queryKey: [`/api/invoices/${order?.invoice_id}/items`],
+    enabled: !!order?.invoice_id,
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: async (data: Partial<Order>) => {
+      await apiRequest("PATCH", `/api/orders/${id}`, data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [`/api/orders/${id}`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      toast({ title: "Order updated" });
+    },
+  });
+
+  const noteMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", `/api/orders/${id}/notes`, { header: noteHeader, description: noteDesc });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [`/api/orders/${id}/notes`] });
+      setNoteHeader("");
+      setNoteDesc("");
+      toast({ title: "Note added" });
+    },
+  });
+
+  const uploadMutation = useMutation({
+    mutationFn: async (file: File) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch(`/api/orders/${id}/documents`, { method: "POST", body: formData });
+      if (!res.ok) throw new Error("Upload failed");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [`/api/orders/${id}/documents`] });
+      toast({ title: "Document uploaded" });
+    },
+  });
+
+  if (isLoading) return <div className="p-6"><Skeleton className="h-64" /></div>;
+  if (!order) return <div className="p-6">Order not found</div>;
+
+  return (
+    <div className="p-6 space-y-6">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-3">
+          <Link href="/orders"><Button variant="ghost" size="icon"><ArrowLeft className="h-4 w-4" /></Button></Link>
+          <h1 className="text-2xl font-bold" data-testid="text-order-detail-number">{order.order_number}</h1>
+          <Badge variant={order.status === "completed" ? "default" : "secondary"}>{order.status}</Badge>
+        </div>
+        <Select value={order.status} onValueChange={(val) => updateMutation.mutate({ status: val })}>
+          <SelectTrigger className="w-[160px]" data-testid="select-order-status-update"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="pending">Pending</SelectItem>
+            <SelectItem value="in-progress">In Progress</SelectItem>
+            <SelectItem value="completed">Completed</SelectItem>
+            <SelectItem value="cancelled">Cancelled</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <Card className="lg:col-span-1">
+          <CardHeader><CardTitle className="text-lg">Order Info</CardTitle></CardHeader>
+          <CardContent className="space-y-3">
+            <div><p className="text-xs text-muted-foreground">Company</p><p className="text-sm font-medium">{order.company_name}</p></div>
+            <div><p className="text-xs text-muted-foreground">Customer</p><p className="text-sm">{order.customer_name}</p></div>
+            <div><p className="text-xs text-muted-foreground">Service</p><p className="text-sm">{order.service_type}</p></div>
+            {order.state && <div><p className="text-xs text-muted-foreground">State</p><p className="text-sm">{order.state}</p></div>}
+            <div><p className="text-xs text-muted-foreground">Invoice</p>
+              <Link href={`/invoices/${order.invoice_id}`}>
+                <span className="text-sm text-primary cursor-pointer">{order.invoice_number}</span>
+              </Link>
+            </div>
+            <div><p className="text-xs text-muted-foreground">Created</p><p className="text-sm">{new Date(order.created_at).toLocaleDateString()}</p></div>
+            <div>
+              <Label className="text-xs">Formation Date</Label>
+              <Input
+                type="date"
+                value={order.formation_date || ""}
+                onChange={(e) => updateMutation.mutate({ formation_date: e.target.value })}
+                data-testid="input-formation-date"
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        <div className="lg:col-span-2 space-y-6">
+          {invoice && (
+            <Card>
+              <CardHeader><CardTitle className="text-lg flex items-center gap-2"><FileText className="h-4 w-4" />Invoice Details</CardTitle></CardHeader>
+              <CardContent>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b"><th className="text-left p-2">Description</th><th className="text-left p-2">State</th><th className="text-right p-2">Qty</th><th className="text-right p-2">Price</th><th className="text-right p-2">Total</th></tr>
+                    </thead>
+                    <tbody>
+                      {invoiceItems.map(item => (
+                        <tr key={item.id} className="border-b">
+                          <td className="p-2">{item.description}</td><td className="p-2">{item.state}</td><td className="p-2 text-right">{item.quantity}</td><td className="p-2 text-right">${Number(item.unit_price).toFixed(2)}</td><td className="p-2 text-right">${Number(item.total).toFixed(2)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="flex justify-end mt-3">
+                  <div className="space-y-1">
+                    <p className="text-sm">Subtotal: ${Number(invoice.subtotal).toFixed(2)}</p>
+                    {Number(invoice.discount_amount) > 0 && <p className="text-sm text-green-600">Discount: -${Number(invoice.discount_amount).toFixed(2)}</p>}
+                    <p className="text-lg font-bold">Total: ${Number(invoice.total).toFixed(2)}</p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg flex items-center gap-2"><StickyNote className="h-4 w-4" />Notes</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Input placeholder="Note Header" value={noteHeader} onChange={(e) => setNoteHeader(e.target.value)} data-testid="input-note-header" />
+                <textarea className="w-full rounded-md border p-2 text-sm bg-background" rows={3} placeholder="Note description..." value={noteDesc} onChange={(e) => setNoteDesc(e.target.value)} data-testid="input-note-desc" />
+                <Button size="sm" onClick={() => noteMutation.mutate()} disabled={!noteHeader || noteMutation.isPending} data-testid="button-add-note">
+                  <Plus className="h-4 w-4 mr-1" />Add Note
+                </Button>
+              </div>
+              {notes.length > 0 ? (
+                <div className="space-y-3">
+                  {notes.map(note => (
+                    <div key={note.id} className="p-3 rounded-md bg-accent/50">
+                      <div className="flex items-center justify-between gap-2">
+                        <h4 className="text-sm font-semibold">{note.header}</h4>
+                        <span className="text-xs text-muted-foreground flex items-center gap-1"><Calendar className="h-3 w-3" />{new Date(note.created_at).toLocaleDateString()}</span>
+                      </div>
+                      <p className="text-sm text-muted-foreground mt-1">{note.description}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : <p className="text-sm text-muted-foreground">No notes yet</p>}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle className="text-lg">Documents</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              <input
+                type="file"
+                onChange={(e) => { if (e.target.files?.[0]) uploadMutation.mutate(e.target.files[0]); }}
+                className="text-sm"
+                data-testid="input-upload-doc"
+              />
+              {documents.length > 0 ? (
+                <div className="space-y-2">
+                  {documents.map(doc => (
+                    <div key={doc.id} className="flex items-center justify-between p-2 rounded bg-accent/50">
+                      <span className="text-sm">{doc.file_name}</span>
+                      <span className="text-xs text-muted-foreground">{new Date(doc.uploaded_at).toLocaleDateString()}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : <p className="text-sm text-muted-foreground">No documents yet</p>}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}

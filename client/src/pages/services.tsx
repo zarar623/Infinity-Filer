@@ -1,0 +1,340 @@
+import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useToast } from "@/hooks/use-toast";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { Plus, Trash2, Search, Upload, Download, Package } from "lucide-react";
+import { US_STATES } from "@shared/schema";
+import type { Service, BundlePackage } from "@shared/schema";
+
+export default function Services() {
+  const { toast } = useToast();
+  const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [stateFilter, setStateFilter] = useState("all");
+  const [addOpen, setAddOpen] = useState(false);
+  const [bundleOpen, setBundleOpen] = useState(false);
+
+  const [form, setForm] = useState({
+    name: "", category: "LLC Formation", type: "state_specific", state: "",
+    state_fee: 0, agent_fee: 0, unique_address: 0, vyke_number: 0,
+    service_charges: 0, annual_report_fee: 0, annual_report_deadline: "",
+    state_tax_rate: "", federal_tax: "", additional_requirements: "",
+    annual_franchise_tax: 0,
+  });
+
+  const [bundleForm, setBundleForm] = useState({ name: "", description: "", discount_percentage: 0, discount_amount: 0, service_ids: [] as number[] });
+
+  const { data: services = [], isLoading } = useQuery<Service[]>({ queryKey: ["/api/services"] });
+  const { data: bundles = [] } = useQuery<BundlePackage[]>({ queryKey: ["/api/bundles"] });
+
+  const createMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", "/api/services", form);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/services"] });
+      setAddOpen(false);
+      toast({ title: "Service created" });
+    },
+    onError: (e) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: number) => { await apiRequest("DELETE", `/api/services/${id}`); },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/services"] });
+      toast({ title: "Service deleted" });
+    },
+  });
+
+  const bundleMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", "/api/bundles", bundleForm);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/bundles"] });
+      setBundleOpen(false);
+      toast({ title: "Bundle created" });
+    },
+  });
+
+  const deleteBundleMutation = useMutation({
+    mutationFn: async (id: number) => { await apiRequest("DELETE", `/api/bundles/${id}`); },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/bundles"] });
+      toast({ title: "Bundle deleted" });
+    },
+  });
+
+  const handleBulkUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const XLSX = await import("xlsx");
+      const data = await file.arrayBuffer();
+      const wb = XLSX.read(data);
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const json = XLSX.utils.sheet_to_json(ws) as any[];
+
+      const requiredCols = ["State", "State Fee", "Agent Fee", "Service Charges"];
+      const firstRow = json[0];
+      const hasRequired = requiredCols.every(col => col in firstRow);
+      if (!hasRequired) {
+        toast({ title: "Invalid template", description: "Please use the correct template with required columns.", variant: "destructive" });
+        return;
+      }
+
+      const servicesData = json.map(row => ({
+        name: row["Service Name"] || "LLC Formation",
+        category: row["Category"] || "LLC Formation",
+        type: "state_specific",
+        state: row["State"] || "",
+        state_fee: Number(row["State Fee"]) || 0,
+        agent_fee: Number(row["Agent Fee"]) || 0,
+        unique_address: Number(row["Unique Address"]) || 0,
+        vyke_number: Number(row["Vyke Number"]) || 0,
+        service_charges: Number(row["Service Charges"]) || 0,
+        annual_report_fee: Number(row["Annual Report Fee"]) || 0,
+        annual_report_deadline: row["Annual Report Deadline"] || "",
+        state_tax_rate: row["State Tax Rate"] || "",
+        federal_tax: row["Federal Tax"] || "",
+        additional_requirements: row["Additional Requirements"] || "",
+        warnings: [],
+        includes: [],
+        high_alert: false,
+        recommended: false,
+        tax_free: false,
+        annual_franchise_tax: Number(row["Annual Franchise Tax"]) || 0,
+        is_active: true,
+      }));
+
+      await apiRequest("POST", "/api/services/bulk", { services: servicesData });
+      queryClient.invalidateQueries({ queryKey: ["/api/services"] });
+      toast({ title: `${servicesData.length} services uploaded successfully` });
+    } catch (err) {
+      toast({ title: "Upload failed", description: (err as Error).message, variant: "destructive" });
+    }
+  };
+
+  const downloadTemplate = async () => {
+    const XLSX = await import("xlsx");
+    const templateData = [
+      { "Service Name": "LLC Formation", "Category": "LLC Formation", "State": "Wyoming", "State Fee": 104, "Agent Fee": 25, "Unique Address": 49, "Vyke Number": 20, "Service Charges": 50, "Annual Report Fee": 60, "Annual Report Deadline": "Anniversary month", "State Tax Rate": "0%", "Federal Tax": "Pass-through", "Additional Requirements": "", "Annual Franchise Tax": 0 }
+    ];
+    const ws = XLSX.utils.json_to_sheet(templateData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Services");
+    XLSX.writeFile(wb, "services_template.xlsx");
+  };
+
+  const filtered = services.filter(s => {
+    const matchesSearch = s.name.toLowerCase().includes(search.toLowerCase()) || s.state.toLowerCase().includes(search.toLowerCase());
+    const matchesCategory = categoryFilter === "all" || s.category === categoryFilter;
+    const matchesState = stateFilter === "all" || s.state === stateFilter;
+    return matchesSearch && matchesCategory && matchesState;
+  });
+
+  const categories = [...new Set(services.map(s => s.category))];
+
+  return (
+    <div className="p-6 space-y-6">
+      <div className="flex items-center justify-between gap-4 flex-wrap">
+        <h1 className="text-2xl font-bold" data-testid="text-services-title">Services</h1>
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button variant="secondary" onClick={downloadTemplate} data-testid="button-download-template">
+            <Download className="h-4 w-4 mr-2" />Template
+          </Button>
+          <label>
+            <Button variant="secondary" asChild>
+              <span><Upload className="h-4 w-4 mr-2" />Bulk Upload</span>
+            </Button>
+            <input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleBulkUpload} data-testid="input-bulk-upload" />
+          </label>
+          <Dialog open={bundleOpen} onOpenChange={setBundleOpen}>
+            <DialogTrigger asChild><Button variant="secondary" data-testid="button-create-bundle"><Package className="h-4 w-4 mr-2" />Bundle</Button></DialogTrigger>
+            <DialogContent>
+              <DialogHeader><DialogTitle>Create Bundle Package</DialogTitle></DialogHeader>
+              <div className="space-y-3">
+                <div><Label>Bundle Name</Label><Input value={bundleForm.name} onChange={(e) => setBundleForm({ ...bundleForm, name: e.target.value })} /></div>
+                <div><Label>Description</Label><Input value={bundleForm.description} onChange={(e) => setBundleForm({ ...bundleForm, description: e.target.value })} /></div>
+                <div><Label>Discount %</Label><Input type="number" value={bundleForm.discount_percentage} onChange={(e) => setBundleForm({ ...bundleForm, discount_percentage: Number(e.target.value) })} /></div>
+                <div>
+                  <Label>Select Services</Label>
+                  <div className="max-h-48 overflow-y-auto border rounded-md p-2 space-y-1">
+                    {services.map(s => (
+                      <label key={s.id} className="flex items-center gap-2 text-sm cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={bundleForm.service_ids.includes(s.id)}
+                          onChange={(e) => {
+                            if (e.target.checked) setBundleForm({ ...bundleForm, service_ids: [...bundleForm.service_ids, s.id] });
+                            else setBundleForm({ ...bundleForm, service_ids: bundleForm.service_ids.filter(id => id !== s.id) });
+                          }}
+                        />
+                        {s.name} - {s.category} {s.state ? `(${s.state})` : ""}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <Button className="w-full" onClick={() => bundleMutation.mutate()} disabled={!bundleForm.name}>Create Bundle</Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+          <Dialog open={addOpen} onOpenChange={setAddOpen}>
+            <DialogTrigger asChild><Button data-testid="button-add-service"><Plus className="h-4 w-4 mr-2" />Add Service</Button></DialogTrigger>
+            <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+              <DialogHeader><DialogTitle>Add Service</DialogTitle></DialogHeader>
+              <div className="space-y-3">
+                <div><Label>Name</Label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
+                <div>
+                  <Label>Category</Label>
+                  <Select value={form.category} onValueChange={(val) => setForm({ ...form, category: val })}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="LLC Formation">LLC Formation</SelectItem>
+                      <SelectItem value="C-Corp Formation">C-Corp Formation</SelectItem>
+                      <SelectItem value="ITIN">ITIN</SelectItem>
+                      <SelectItem value="Taxation">Taxation</SelectItem>
+                      <SelectItem value="Trademark">Trademark</SelectItem>
+                      <SelectItem value="US Banking">US Banking</SelectItem>
+                      <SelectItem value="UK Ltd">UK Ltd</SelectItem>
+                      <SelectItem value="UK Trademark">UK Trademark</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label>State</Label>
+                  <Select value={form.state} onValueChange={(val) => setForm({ ...form, state: val })}>
+                    <SelectTrigger><SelectValue placeholder="Select state (optional)" /></SelectTrigger>
+                    <SelectContent>{US_STATES.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+                  </Select>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div><Label className="text-xs">State Fee</Label><Input type="number" value={form.state_fee} onChange={(e) => setForm({ ...form, state_fee: Number(e.target.value) })} /></div>
+                  <div><Label className="text-xs">Agent Fee</Label><Input type="number" value={form.agent_fee} onChange={(e) => setForm({ ...form, agent_fee: Number(e.target.value) })} /></div>
+                  <div><Label className="text-xs">Unique Address</Label><Input type="number" value={form.unique_address} onChange={(e) => setForm({ ...form, unique_address: Number(e.target.value) })} /></div>
+                  <div><Label className="text-xs">Vyke Number</Label><Input type="number" value={form.vyke_number} onChange={(e) => setForm({ ...form, vyke_number: Number(e.target.value) })} /></div>
+                  <div><Label className="text-xs">Service Charges</Label><Input type="number" value={form.service_charges} onChange={(e) => setForm({ ...form, service_charges: Number(e.target.value) })} /></div>
+                  <div><Label className="text-xs">Annual Report Fee</Label><Input type="number" value={form.annual_report_fee} onChange={(e) => setForm({ ...form, annual_report_fee: Number(e.target.value) })} /></div>
+                </div>
+                <div><Label className="text-xs">Annual Report Deadline</Label><Input value={form.annual_report_deadline} onChange={(e) => setForm({ ...form, annual_report_deadline: e.target.value })} /></div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div><Label className="text-xs">State Tax Rate</Label><Input value={form.state_tax_rate} onChange={(e) => setForm({ ...form, state_tax_rate: e.target.value })} /></div>
+                  <div><Label className="text-xs">Federal Tax</Label><Input value={form.federal_tax} onChange={(e) => setForm({ ...form, federal_tax: e.target.value })} /></div>
+                </div>
+                <div><Label className="text-xs">Additional Requirements</Label><Input value={form.additional_requirements} onChange={(e) => setForm({ ...form, additional_requirements: e.target.value })} /></div>
+                <Button className="w-full" onClick={() => createMutation.mutate()} disabled={!form.name || createMutation.isPending}>
+                  {createMutation.isPending ? "Saving..." : "Save Service"}
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+        </div>
+      </div>
+
+      <Tabs defaultValue="services">
+        <TabsList>
+          <TabsTrigger value="services" data-testid="tab-services">Services ({services.length})</TabsTrigger>
+          <TabsTrigger value="bundles" data-testid="tab-bundles">Bundles ({bundles.length})</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="services" className="space-y-4">
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input className="pl-10" placeholder="Search services..." value={search} onChange={(e) => setSearch(e.target.value)} data-testid="input-search-services" />
+            </div>
+            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+              <SelectTrigger className="w-[180px]"><SelectValue placeholder="Category" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Categories</SelectItem>
+                {categories.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={stateFilter} onValueChange={setStateFilter}>
+              <SelectTrigger className="w-[160px]"><SelectValue placeholder="State" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All States</SelectItem>
+                {US_STATES.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {isLoading ? (
+            <div className="space-y-3">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-20" />)}</div>
+          ) : filtered.length === 0 ? (
+            <Card><CardContent className="p-8 text-center text-muted-foreground">No services found</CardContent></Card>
+          ) : (
+            <div className="grid gap-3">
+              {filtered.map((service) => {
+                const totalPkg = Number(service.state_fee) + Number(service.agent_fee) + Number(service.unique_address) + Number(service.vyke_number) + Number(service.service_charges);
+                return (
+                  <Card key={service.id} className="hover-elevate">
+                    <CardContent className="p-4">
+                      <div className="flex items-center justify-between gap-4 flex-wrap">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="font-semibold text-sm">{service.name}</h3>
+                            <Badge variant="secondary">{service.category}</Badge>
+                            {service.state && <Badge variant="secondary">{service.state}</Badge>}
+                            {service.high_alert && <Badge variant="destructive">High Alert</Badge>}
+                            {service.recommended && <Badge>Recommended</Badge>}
+                            {service.tax_free && <Badge variant="secondary">Tax Free</Badge>}
+                          </div>
+                          <div className="flex items-center gap-4 mt-1 flex-wrap">
+                            <span className="text-xs text-muted-foreground">State: ${Number(service.state_fee).toFixed(2)}</span>
+                            <span className="text-xs text-muted-foreground">Agent: ${Number(service.agent_fee).toFixed(2)}</span>
+                            <span className="text-xs text-muted-foreground">Service: ${Number(service.service_charges).toFixed(2)}</span>
+                            <span className="text-sm font-semibold">Total: ${totalPkg.toFixed(2)}</span>
+                          </div>
+                          {service.annual_report_deadline && <p className="text-xs text-muted-foreground mt-1">Annual Report: {service.annual_report_deadline} | Fee: ${Number(service.annual_report_fee).toFixed(2)}</p>}
+                        </div>
+                        <Button size="icon" variant="ghost" onClick={() => { if (confirm("Delete?")) deleteMutation.mutate(service.id); }}>
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="bundles" className="space-y-4">
+          {bundles.length === 0 ? (
+            <Card><CardContent className="p-8 text-center text-muted-foreground">No bundles created yet</CardContent></Card>
+          ) : (
+            <div className="grid gap-3">
+              {bundles.map(bundle => (
+                <Card key={bundle.id} className="hover-elevate">
+                  <CardContent className="p-4">
+                    <div className="flex items-center justify-between gap-4">
+                      <div>
+                        <h3 className="font-semibold text-sm">{bundle.name}</h3>
+                        <p className="text-xs text-muted-foreground">{bundle.description}</p>
+                        {Number(bundle.discount_percentage) > 0 && <Badge variant="secondary">{bundle.discount_percentage}% off</Badge>}
+                      </div>
+                      <Button size="icon" variant="ghost" onClick={() => deleteBundleMutation.mutate(bundle.id)}>
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}

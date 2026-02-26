@@ -1,38 +1,372 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import { supabase } from "./supabase";
+import type {
+  Customer, InsertCustomer, Service, InsertService,
+  Invoice, InsertInvoice, InvoiceItem, Order, OrderNote,
+  OrderDocument, Reminder, SmtpAccount, InsertSmtp,
+  EmailLog, CompanySettings, BundlePackage, BundleItem
+} from "@shared/schema";
 
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  getCustomers(): Promise<Customer[]>;
+  getCustomer(id: number): Promise<Customer | null>;
+  createCustomer(data: InsertCustomer): Promise<Customer>;
+  updateCustomer(id: number, data: Partial<InsertCustomer>): Promise<Customer | null>;
+  deleteCustomer(id: number): Promise<void>;
+
+  getServices(category?: string, state?: string): Promise<Service[]>;
+  getService(id: number): Promise<Service | null>;
+  createService(data: InsertService): Promise<Service>;
+  updateService(id: number, data: Partial<InsertService>): Promise<Service | null>;
+  deleteService(id: number): Promise<void>;
+  bulkCreateServices(data: InsertService[]): Promise<Service[]>;
+
+  getBundles(): Promise<BundlePackage[]>;
+  getBundleItems(bundleId: number): Promise<BundleItem[]>;
+  createBundle(data: Partial<BundlePackage>, items: number[]): Promise<BundlePackage>;
+  deleteBundle(id: number): Promise<void>;
+
+  getInvoices(): Promise<Invoice[]>;
+  getInvoice(id: number): Promise<Invoice | null>;
+  createInvoice(data: InsertInvoice, items: Partial<InvoiceItem>[]): Promise<Invoice>;
+  updateInvoice(id: number, data: Partial<Invoice>): Promise<Invoice | null>;
+  getInvoiceItems(invoiceId: number): Promise<InvoiceItem[]>;
+
+  getOrders(): Promise<Order[]>;
+  getOrder(id: number): Promise<Order | null>;
+  updateOrder(id: number, data: Partial<Order>): Promise<Order | null>;
+  getOrderNotes(orderId: number): Promise<OrderNote[]>;
+  createOrderNote(data: Partial<OrderNote>): Promise<OrderNote>;
+  getOrderDocuments(orderId: number): Promise<OrderDocument[]>;
+  createOrderDocument(data: Partial<OrderDocument>): Promise<OrderDocument>;
+
+  getReminders(): Promise<Reminder[]>;
+  createReminder(data: Partial<Reminder>): Promise<Reminder>;
+  updateReminder(id: number, data: Partial<Reminder>): Promise<Reminder | null>;
+
+  getSmtpAccounts(): Promise<SmtpAccount[]>;
+  createSmtpAccount(data: InsertSmtp): Promise<SmtpAccount>;
+  updateSmtpAccount(id: number, data: Partial<InsertSmtp>): Promise<SmtpAccount | null>;
+  deleteSmtpAccount(id: number): Promise<void>;
+
+  getEmailLogs(): Promise<EmailLog[]>;
+  createEmailLog(data: Partial<EmailLog>): Promise<EmailLog>;
+
+  getCompanySettings(): Promise<CompanySettings | null>;
+  updateCompanySettings(data: Partial<CompanySettings>): Promise<CompanySettings | null>;
+
+  getDashboardStats(): Promise<any>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
+function generateInvoiceNumber(): string {
+  const date = new Date();
+  const y = date.getFullYear().toString().slice(-2);
+  const m = (date.getMonth() + 1).toString().padStart(2, "0");
+  const rand = Math.floor(Math.random() * 9000 + 1000);
+  return `INV-${y}${m}-${rand}`;
+}
 
-  constructor() {
-    this.users = new Map();
+function generateOrderNumber(): string {
+  const date = new Date();
+  const y = date.getFullYear().toString().slice(-2);
+  const m = (date.getMonth() + 1).toString().padStart(2, "0");
+  const rand = Math.floor(Math.random() * 9000 + 1000);
+  return `ORD-${y}${m}-${rand}`;
+}
+
+export class SupabaseStorage implements IStorage {
+  async getCustomers(): Promise<Customer[]> {
+    const { data, error } = await supabase.from("customers").select("*").order("created_at", { ascending: false });
+    if (error) throw error;
+    return data || [];
   }
 
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+  async getCustomer(id: number): Promise<Customer | null> {
+    const { data, error } = await supabase.from("customers").select("*").eq("id", id).single();
+    if (error) return null;
+    return data;
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+  async createCustomer(input: InsertCustomer): Promise<Customer> {
+    const { data, error } = await supabase.from("customers").insert(input).select().single();
+    if (error) throw error;
+    return data;
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+  async updateCustomer(id: number, input: Partial<InsertCustomer>): Promise<Customer | null> {
+    const { data, error } = await supabase.from("customers").update(input).eq("id", id).select().single();
+    if (error) throw error;
+    return data;
+  }
+
+  async deleteCustomer(id: number): Promise<void> {
+    await supabase.from("customers").delete().eq("id", id);
+  }
+
+  async getServices(category?: string, state?: string): Promise<Service[]> {
+    let query = supabase.from("services").select("*").order("state", { ascending: true });
+    if (category) query = query.eq("category", category);
+    if (state) query = query.eq("state", state);
+    const { data, error } = await query;
+    if (error) throw error;
+    return data || [];
+  }
+
+  async getService(id: number): Promise<Service | null> {
+    const { data, error } = await supabase.from("services").select("*").eq("id", id).single();
+    if (error) return null;
+    return data;
+  }
+
+  async createService(input: InsertService): Promise<Service> {
+    const { data, error } = await supabase.from("services").insert(input).select().single();
+    if (error) throw error;
+    return data;
+  }
+
+  async updateService(id: number, input: Partial<InsertService>): Promise<Service | null> {
+    const { data, error } = await supabase.from("services").update(input).eq("id", id).select().single();
+    if (error) throw error;
+    return data;
+  }
+
+  async deleteService(id: number): Promise<void> {
+    await supabase.from("services").delete().eq("id", id);
+  }
+
+  async bulkCreateServices(inputs: InsertService[]): Promise<Service[]> {
+    const { data, error } = await supabase.from("services").insert(inputs).select();
+    if (error) throw error;
+    return data || [];
+  }
+
+  async getBundles(): Promise<BundlePackage[]> {
+    const { data, error } = await supabase.from("bundle_packages").select("*").order("created_at", { ascending: false });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async getBundleItems(bundleId: number): Promise<BundleItem[]> {
+    const { data, error } = await supabase.from("bundle_items").select("*").eq("bundle_id", bundleId);
+    if (error) throw error;
+    return data || [];
+  }
+
+  async createBundle(input: Partial<BundlePackage>, serviceIds: number[]): Promise<BundlePackage> {
+    const { data: bundle, error } = await supabase.from("bundle_packages").insert(input).select().single();
+    if (error) throw error;
+    if (serviceIds.length > 0) {
+      const items = serviceIds.map(sid => ({ bundle_id: bundle.id, service_id: sid, service_name: "" }));
+      await supabase.from("bundle_items").insert(items);
+    }
+    return bundle;
+  }
+
+  async deleteBundle(id: number): Promise<void> {
+    await supabase.from("bundle_packages").delete().eq("id", id);
+  }
+
+  async getInvoices(): Promise<Invoice[]> {
+    const { data, error } = await supabase.from("invoices").select("*").order("created_at", { ascending: false });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async getInvoice(id: number): Promise<Invoice | null> {
+    const { data, error } = await supabase.from("invoices").select("*").eq("id", id).single();
+    if (error) return null;
+    return data;
+  }
+
+  async createInvoice(input: InsertInvoice, items: Partial<InvoiceItem>[]): Promise<Invoice> {
+    const invoiceNumber = generateInvoiceNumber();
+    const orderNumber = generateOrderNumber();
+    const { data: invoice, error } = await supabase.from("invoices").insert({
+      ...input,
+      invoice_number: invoiceNumber,
+      order_number: orderNumber,
+    }).select().single();
+    if (error) throw error;
+
+    if (items.length > 0) {
+      const invoiceItems = items.map(item => ({ ...item, invoice_id: invoice.id }));
+      await supabase.from("invoice_items").insert(invoiceItems);
+    }
+
+    await supabase.from("orders").insert({
+      order_number: orderNumber,
+      invoice_id: invoice.id,
+      invoice_number: invoiceNumber,
+      customer_id: input.customer_id,
+      customer_name: input.customer_name,
+      company_name: input.company_name,
+      service_type: items[0]?.description || "",
+      state: items[0]?.state || "",
+      status: "pending",
+    });
+
+    return invoice;
+  }
+
+  async updateInvoice(id: number, input: Partial<Invoice>): Promise<Invoice | null> {
+    const { data, error } = await supabase.from("invoices").update(input).eq("id", id).select().single();
+    if (error) throw error;
+    return data;
+  }
+
+  async getInvoiceItems(invoiceId: number): Promise<InvoiceItem[]> {
+    const { data, error } = await supabase.from("invoice_items").select("*").eq("invoice_id", invoiceId);
+    if (error) throw error;
+    return data || [];
+  }
+
+  async getOrders(): Promise<Order[]> {
+    const { data, error } = await supabase.from("orders").select("*").order("created_at", { ascending: false });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async getOrder(id: number): Promise<Order | null> {
+    const { data, error } = await supabase.from("orders").select("*").eq("id", id).single();
+    if (error) return null;
+    return data;
+  }
+
+  async updateOrder(id: number, input: Partial<Order>): Promise<Order | null> {
+    const { data, error } = await supabase.from("orders").update(input).eq("id", id).select().single();
+    if (error) throw error;
+    return data;
+  }
+
+  async getOrderNotes(orderId: number): Promise<OrderNote[]> {
+    const { data, error } = await supabase.from("order_notes").select("*").eq("order_id", orderId).order("created_at", { ascending: false });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async createOrderNote(input: Partial<OrderNote>): Promise<OrderNote> {
+    const { data, error } = await supabase.from("order_notes").insert(input).select().single();
+    if (error) throw error;
+    return data;
+  }
+
+  async getOrderDocuments(orderId: number): Promise<OrderDocument[]> {
+    const { data, error } = await supabase.from("order_documents").select("*").eq("order_id", orderId).order("uploaded_at", { ascending: false });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async createOrderDocument(input: Partial<OrderDocument>): Promise<OrderDocument> {
+    const { data, error } = await supabase.from("order_documents").insert(input).select().single();
+    if (error) throw error;
+    return data;
+  }
+
+  async getReminders(): Promise<Reminder[]> {
+    const { data, error } = await supabase.from("reminders").select("*").order("due_date", { ascending: true });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async createReminder(input: Partial<Reminder>): Promise<Reminder> {
+    const { data, error } = await supabase.from("reminders").insert(input).select().single();
+    if (error) throw error;
+    return data;
+  }
+
+  async updateReminder(id: number, input: Partial<Reminder>): Promise<Reminder | null> {
+    const { data, error } = await supabase.from("reminders").update(input).eq("id", id).select().single();
+    if (error) throw error;
+    return data;
+  }
+
+  async getSmtpAccounts(): Promise<SmtpAccount[]> {
+    const { data, error } = await supabase.from("smtp_accounts").select("*").order("created_at", { ascending: false });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async createSmtpAccount(input: InsertSmtp): Promise<SmtpAccount> {
+    const { data, error } = await supabase.from("smtp_accounts").insert(input).select().single();
+    if (error) throw error;
+    return data;
+  }
+
+  async updateSmtpAccount(id: number, input: Partial<InsertSmtp>): Promise<SmtpAccount | null> {
+    const { data, error } = await supabase.from("smtp_accounts").update(input).eq("id", id).select().single();
+    if (error) throw error;
+    return data;
+  }
+
+  async deleteSmtpAccount(id: number): Promise<void> {
+    await supabase.from("smtp_accounts").delete().eq("id", id);
+  }
+
+  async getEmailLogs(): Promise<EmailLog[]> {
+    const { data, error } = await supabase.from("email_logs").select("*").order("sent_at", { ascending: false });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async createEmailLog(input: Partial<EmailLog>): Promise<EmailLog> {
+    const { data, error } = await supabase.from("email_logs").insert(input).select().single();
+    if (error) throw error;
+    return data;
+  }
+
+  async getCompanySettings(): Promise<CompanySettings | null> {
+    const { data, error } = await supabase.from("company_settings").select("*").limit(1).single();
+    if (error) return null;
+    return data;
+  }
+
+  async updateCompanySettings(input: Partial<CompanySettings>): Promise<CompanySettings | null> {
+    const { data: existing } = await supabase.from("company_settings").select("id").limit(1).single();
+    if (existing) {
+      const { data, error } = await supabase.from("company_settings").update({ ...input, updated_at: new Date().toISOString() }).eq("id", existing.id).select().single();
+      if (error) throw error;
+      return data;
+    }
+    const { data, error } = await supabase.from("company_settings").insert(input).select().single();
+    if (error) throw error;
+    return data;
+  }
+
+  async getDashboardStats(): Promise<any> {
+    const [customers, orders, invoices, reminders] = await Promise.all([
+      supabase.from("customers").select("id", { count: "exact" }),
+      supabase.from("orders").select("id, status, created_at", { count: "exact" }),
+      supabase.from("invoices").select("id, total, status, created_at", { count: "exact" }),
+      supabase.from("reminders").select("id, status, due_date", { count: "exact" }),
+    ]);
+
+    const totalRevenue = (invoices.data || [])
+      .filter((inv: any) => inv.status === "paid")
+      .reduce((sum: number, inv: any) => sum + Number(inv.total || 0), 0);
+
+    const pendingOrders = (orders.data || []).filter((o: any) => o.status === "pending").length;
+    const completedOrders = (orders.data || []).filter((o: any) => o.status === "completed").length;
+
+    const now = new Date();
+    const twoMonthsLater = new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000);
+    const upcomingReminders = (reminders.data || []).filter((r: any) => {
+      const due = new Date(r.due_date);
+      return r.status === "pending" && due <= twoMonthsLater && due >= now;
+    }).length;
+
+    const pendingInvoices = (invoices.data || []).filter((inv: any) => inv.status === "pending").length;
+
+    return {
+      totalCustomers: customers.count || 0,
+      totalOrders: orders.count || 0,
+      pendingOrders,
+      completedOrders,
+      totalRevenue,
+      pendingInvoices,
+      upcomingReminders,
+      recentOrders: (orders.data || []).slice(0, 5),
+      recentInvoices: (invoices.data || []).slice(0, 5),
+    };
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new SupabaseStorage();

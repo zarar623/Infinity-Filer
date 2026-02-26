@@ -1,18 +1,259 @@
-import { sql } from "drizzle-orm";
-import { pgTable, text, varchar } from "drizzle-orm/pg-core";
-import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
-export const users = pgTable("users", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  username: text("username").notNull().unique(),
-  password: text("password").notNull(),
+export interface Customer {
+  id: number;
+  company_name: string;
+  individual_name: string;
+  email: string;
+  phone: string;
+  country: string;
+  state: string;
+  address: string;
+  referred_by: string;
+  notes: string;
+  created_at: string;
+}
+
+export const insertCustomerSchema = z.object({
+  company_name: z.string().min(1, "Company name is required"),
+  individual_name: z.string().min(1, "Individual name is required"),
+  email: z.string().email("Valid email is required"),
+  phone: z.string().min(1, "Phone number is required"),
+  country: z.string().optional().default(""),
+  state: z.string().optional().default(""),
+  address: z.string().optional().default(""),
+  referred_by: z.string().optional().default(""),
+  notes: z.string().optional().default(""),
 });
 
-export const insertUserSchema = createInsertSchema(users).pick({
-  username: true,
-  password: true,
+export type InsertCustomer = z.infer<typeof insertCustomerSchema>;
+
+export interface Service {
+  id: number;
+  name: string;
+  category: string;
+  type: string;
+  state: string;
+  state_fee: number;
+  agent_fee: number;
+  unique_address: number;
+  vyke_number: number;
+  service_charges: number;
+  annual_report_fee: number;
+  annual_report_deadline: string;
+  state_tax_rate: string;
+  federal_tax: string;
+  additional_requirements: string;
+  warnings: string[];
+  includes: string[];
+  high_alert: boolean;
+  recommended: boolean;
+  tax_free: boolean;
+  annual_franchise_tax: number;
+  is_active: boolean;
+  created_at: string;
+}
+
+export const insertServiceSchema = z.object({
+  name: z.string().min(1),
+  category: z.string().min(1),
+  type: z.string().default("state_specific"),
+  state: z.string().default(""),
+  state_fee: z.number().default(0),
+  agent_fee: z.number().default(0),
+  unique_address: z.number().default(0),
+  vyke_number: z.number().default(0),
+  service_charges: z.number().default(0),
+  annual_report_fee: z.number().default(0),
+  annual_report_deadline: z.string().default(""),
+  state_tax_rate: z.string().default(""),
+  federal_tax: z.string().default(""),
+  additional_requirements: z.string().default(""),
+  warnings: z.array(z.string()).default([]),
+  includes: z.array(z.string()).default([]),
+  high_alert: z.boolean().default(false),
+  recommended: z.boolean().default(false),
+  tax_free: z.boolean().default(false),
+  annual_franchise_tax: z.number().default(0),
+  is_active: z.boolean().default(true),
 });
 
-export type InsertUser = z.infer<typeof insertUserSchema>;
-export type User = typeof users.$inferSelect;
+export type InsertService = z.infer<typeof insertServiceSchema>;
+
+export interface BundlePackage {
+  id: number;
+  name: string;
+  description: string;
+  discount_percentage: number;
+  discount_amount: number;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface BundleItem {
+  id: number;
+  bundle_id: number;
+  service_id: number;
+  service_name: string;
+}
+
+export interface Invoice {
+  id: number;
+  invoice_number: string;
+  order_number: string;
+  customer_id: number;
+  customer_name: string;
+  company_name: string;
+  customer_email: string;
+  customer_phone: string;
+  subtotal: number;
+  discount_amount: number;
+  discount_percentage: number;
+  discount_note: string;
+  total: number;
+  status: string;
+  notes: string;
+  created_at: string;
+  due_date: string;
+}
+
+export const insertInvoiceSchema = z.object({
+  customer_id: z.number().min(1, "Customer is required"),
+  customer_name: z.string().min(1),
+  company_name: z.string().min(1),
+  customer_email: z.string().email(),
+  customer_phone: z.string().min(1),
+  subtotal: z.number().default(0),
+  discount_amount: z.number().default(0),
+  discount_percentage: z.number().default(0),
+  discount_note: z.string().default(""),
+  total: z.number().default(0),
+  status: z.string().default("pending"),
+  notes: z.string().default(""),
+  due_date: z.string().optional().default(""),
+});
+
+export type InsertInvoice = z.infer<typeof insertInvoiceSchema>;
+
+export interface InvoiceItem {
+  id: number;
+  invoice_id: number;
+  service_id: number | null;
+  description: string;
+  state: string;
+  quantity: number;
+  unit_price: number;
+  total: number;
+}
+
+export interface Order {
+  id: number;
+  order_number: string;
+  invoice_id: number;
+  invoice_number: string;
+  customer_id: number;
+  customer_name: string;
+  company_name: string;
+  service_type: string;
+  state: string;
+  status: string;
+  formation_date: string;
+  created_at: string;
+}
+
+export interface OrderNote {
+  id: number;
+  order_id: number;
+  header: string;
+  description: string;
+  created_at: string;
+}
+
+export interface OrderDocument {
+  id: number;
+  order_id: number;
+  file_name: string;
+  file_path: string;
+  dropbox_path: string;
+  uploaded_at: string;
+}
+
+export interface Reminder {
+  id: number;
+  customer_id: number;
+  customer_name: string;
+  company_name: string;
+  order_id: number | null;
+  type: string;
+  title: string;
+  description: string;
+  due_date: string;
+  state: string;
+  entity_type: string;
+  status: string;
+  sent_at: string | null;
+  created_at: string;
+}
+
+export interface SmtpAccount {
+  id: number;
+  name: string;
+  email: string;
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+  is_default: boolean;
+  is_active: boolean;
+  created_at: string;
+}
+
+export const insertSmtpSchema = z.object({
+  name: z.string().min(1),
+  email: z.string().email(),
+  host: z.string().min(1),
+  port: z.number().min(1),
+  username: z.string().min(1),
+  password: z.string().min(1),
+  is_default: z.boolean().default(false),
+  is_active: z.boolean().default(true),
+});
+
+export type InsertSmtp = z.infer<typeof insertSmtpSchema>;
+
+export interface EmailLog {
+  id: number;
+  smtp_account_id: number;
+  from_email: string;
+  to_emails: string[];
+  subject: string;
+  body: string;
+  status: string;
+  sent_at: string;
+}
+
+export interface CompanySettings {
+  id: number;
+  company_name: string;
+  address: string;
+  phone: string;
+  whatsapp: string;
+  support_email: string;
+  bank_name: string;
+  account_holder: string;
+  account_number: string;
+  iban: string;
+  logo_url: string;
+  updated_at: string;
+}
+
+export const US_STATES = [
+  "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut",
+  "Delaware", "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa",
+  "Kansas", "Kentucky", "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan",
+  "Minnesota", "Mississippi", "Missouri", "Montana", "Nebraska", "Nevada", "New Hampshire",
+  "New Jersey", "New Mexico", "New York", "North Carolina", "North Dakota", "Ohio",
+  "Oklahoma", "Oregon", "Pennsylvania", "Rhode Island", "South Carolina", "South Dakota",
+  "Tennessee", "Texas", "Utah", "Vermont", "Virginia", "Washington", "West Virginia",
+  "Wisconsin", "Wyoming"
+];

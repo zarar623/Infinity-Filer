@@ -1,8 +1,28 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Users, ShoppingCart, FileText, DollarSign, Bell, Clock } from "lucide-react";
+import { Users, ShoppingCart, FileText, DollarSign, Bell, Clock, ArrowRight, CheckCircle2 } from "lucide-react";
+
+function StatusBadge({ status, type }: { status: string; type: "order" | "invoice" }) {
+  if (type === "order") {
+    const variants: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
+      completed: "default",
+      "in-progress": "outline",
+      pending: "secondary",
+      cancelled: "destructive",
+    };
+    return <Badge variant={variants[status] || "secondary"}>{status}</Badge>;
+  }
+  const variants: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
+    paid: "default",
+    pending: "secondary",
+    overdue: "destructive",
+    cancelled: "outline",
+  };
+  return <Badge variant={variants[status] || "secondary"}>{status}</Badge>;
+}
 
 export default function Dashboard() {
   const { data: stats, isLoading } = useQuery<any>({ queryKey: ["/api/dashboard"] });
@@ -21,12 +41,12 @@ export default function Dashboard() {
   }
 
   const cards = [
-    { title: "Total Customers", value: stats?.totalCustomers || 0, icon: Users, color: "text-blue-500" },
-    { title: "Total Orders", value: stats?.totalOrders || 0, icon: ShoppingCart, color: "text-green-500" },
-    { title: "Pending Orders", value: stats?.pendingOrders || 0, icon: Clock, color: "text-orange-500" },
-    { title: "Total Revenue", value: `$${(stats?.totalRevenue || 0).toLocaleString()}`, icon: DollarSign, color: "text-emerald-500" },
-    { title: "Pending Invoices", value: stats?.pendingInvoices || 0, icon: FileText, color: "text-purple-500" },
-    { title: "Upcoming Reminders", value: stats?.upcomingReminders || 0, icon: Bell, color: "text-red-500" },
+    { title: "Total Customers", value: stats?.totalCustomers || 0, icon: Users, color: "text-blue-500", href: "/customers" },
+    { title: "Total Orders", value: stats?.totalOrders || 0, icon: ShoppingCart, color: "text-green-500", href: "/orders" },
+    { title: "Pending Orders", value: stats?.pendingOrders || 0, icon: Clock, color: "text-orange-500", href: "/orders" },
+    { title: "Completed Orders", value: stats?.completedOrders || 0, icon: CheckCircle2, color: "text-emerald-500", href: "/orders" },
+    { title: "Pending Invoices", value: stats?.pendingInvoices || 0, icon: FileText, color: "text-purple-500", href: "/invoices" },
+    { title: "Total Revenue", value: `$${(stats?.totalRevenue || 0).toLocaleString()}`, icon: DollarSign, color: "text-emerald-600", href: "/invoices" },
   ];
 
   return (
@@ -38,38 +58,57 @@ export default function Dashboard() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {cards.map((card) => (
-          <Card key={card.title} className="hover-elevate">
-            <CardHeader className="flex flex-row items-center justify-between gap-1 space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">{card.title}</CardTitle>
-              <card.icon className={`h-5 w-5 ${card.color}`} />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold" data-testid={`stat-${card.title.toLowerCase().replace(/\s/g, '-')}`}>
-                {card.value}
-              </div>
-            </CardContent>
-          </Card>
+          <Link key={card.title} href={card.href}>
+            <Card className="cursor-pointer transition-all hover:shadow-md hover:border-primary/30 group" data-testid={`card-${card.title.toLowerCase().replace(/\s/g, '-')}`}>
+              <CardHeader className="flex flex-row items-center justify-between gap-1 space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium text-muted-foreground">{card.title}</CardTitle>
+                <card.icon className={`h-5 w-5 ${card.color}`} />
+              </CardHeader>
+              <CardContent>
+                <div className="flex items-end justify-between">
+                  <span className="text-2xl font-bold" data-testid={`stat-${card.title.toLowerCase().replace(/\s/g, '-')}`}>
+                    {card.value}
+                  </span>
+                  <ArrowRight className="h-4 w-4 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+                </div>
+              </CardContent>
+            </Card>
+          </Link>
         ))}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-lg">Recent Orders</CardTitle>
+            <Link href="/orders">
+              <span className="text-xs text-primary cursor-pointer hover:underline flex items-center gap-1" data-testid="link-view-all-orders">
+                View All <ArrowRight className="h-3 w-3" />
+              </span>
+            </Link>
           </CardHeader>
           <CardContent>
             {stats?.recentOrders?.length > 0 ? (
-              <div className="space-y-3">
+              <div className="space-y-2">
                 {stats.recentOrders.map((order: any) => (
-                  <div key={order.id} className="flex items-center justify-between gap-2 p-3 rounded-md bg-accent/50">
-                    <div>
-                      <p className="text-sm font-medium">{order.company_name || order.customer_name}</p>
-                      <p className="text-xs text-muted-foreground">{order.order_number}</p>
+                  <Link key={order.id} href={`/orders/${order.id}`}>
+                    <div className="flex items-center justify-between gap-3 p-3 rounded-lg border bg-card hover:bg-accent/50 cursor-pointer transition-colors" data-testid={`order-row-${order.id}`}>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-semibold text-foreground">{order.order_number}</span>
+                          <span className="text-xs text-muted-foreground">{order.service_type}{order.state ? ` - ${order.state}` : ""}</span>
+                        </div>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className="text-sm text-foreground">{order.company_name}</span>
+                          {order.customer_name && order.customer_name !== order.company_name && (
+                            <span className="text-xs text-muted-foreground">({order.customer_name})</span>
+                          )}
+                        </div>
+                        <span className="text-xs text-muted-foreground">{new Date(order.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span>
+                      </div>
+                      <StatusBadge status={order.status} type="order" />
                     </div>
-                    <Badge variant={order.status === "completed" ? "default" : "secondary"}>
-                      {order.status}
-                    </Badge>
-                  </div>
+                  </Link>
                 ))}
               </div>
             ) : (
@@ -79,22 +118,36 @@ export default function Dashboard() {
         </Card>
 
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-lg">Recent Invoices</CardTitle>
+            <Link href="/invoices">
+              <span className="text-xs text-primary cursor-pointer hover:underline flex items-center gap-1" data-testid="link-view-all-invoices">
+                View All <ArrowRight className="h-3 w-3" />
+              </span>
+            </Link>
           </CardHeader>
           <CardContent>
             {stats?.recentInvoices?.length > 0 ? (
-              <div className="space-y-3">
+              <div className="space-y-2">
                 {stats.recentInvoices.map((inv: any) => (
-                  <div key={inv.id} className="flex items-center justify-between gap-2 p-3 rounded-md bg-accent/50">
-                    <div>
-                      <p className="text-sm font-medium">${Number(inv.total).toLocaleString()}</p>
-                      <p className="text-xs text-muted-foreground">{new Date(inv.created_at).toLocaleDateString()}</p>
+                  <Link key={inv.id} href={`/invoices/${inv.id}`}>
+                    <div className="flex items-center justify-between gap-3 p-3 rounded-lg border bg-card hover:bg-accent/50 cursor-pointer transition-colors" data-testid={`invoice-row-${inv.id}`}>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-semibold text-foreground">{inv.invoice_number}</span>
+                          <span className="text-sm font-bold text-foreground">${Number(inv.total).toLocaleString()}</span>
+                        </div>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className="text-sm text-foreground">{inv.company_name}</span>
+                          {inv.customer_name && inv.customer_name !== inv.company_name && (
+                            <span className="text-xs text-muted-foreground">({inv.customer_name})</span>
+                          )}
+                        </div>
+                        <span className="text-xs text-muted-foreground">{new Date(inv.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span>
+                      </div>
+                      <StatusBadge status={inv.status} type="invoice" />
                     </div>
-                    <Badge variant={inv.status === "paid" ? "default" : "secondary"}>
-                      {inv.status}
-                    </Badge>
-                  </div>
+                  </Link>
                 ))}
               </div>
             ) : (

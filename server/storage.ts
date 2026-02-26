@@ -342,17 +342,20 @@ export class SupabaseStorage implements IStorage {
   async getDashboardStats(): Promise<any> {
     const [customers, orders, invoices, reminders] = await Promise.all([
       supabase.from("customers").select("id", { count: "exact" }),
-      supabase.from("orders").select("id, status, created_at", { count: "exact" }),
-      supabase.from("invoices").select("id, total, status, created_at", { count: "exact" }),
+      supabase.from("orders").select("id, order_number, company_name, customer_name, service_type, state, status, created_at").order("created_at", { ascending: false }),
+      supabase.from("invoices").select("id, invoice_number, company_name, customer_name, total, status, created_at").order("created_at", { ascending: false }),
       supabase.from("reminders").select("id, status, due_date", { count: "exact" }),
     ]);
 
-    const totalRevenue = (invoices.data || [])
+    const allOrders = orders.data || [];
+    const allInvoices = invoices.data || [];
+
+    const totalRevenue = allInvoices
       .filter((inv: any) => inv.status === "paid")
       .reduce((sum: number, inv: any) => sum + Number(inv.total || 0), 0);
 
-    const pendingOrders = (orders.data || []).filter((o: any) => o.status === "pending").length;
-    const completedOrders = (orders.data || []).filter((o: any) => o.status === "completed").length;
+    const pendingOrders = allOrders.filter((o: any) => o.status === "pending").length;
+    const completedOrders = allOrders.filter((o: any) => o.status === "completed").length;
 
     const now = new Date();
     const twoMonthsLater = new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000);
@@ -361,18 +364,18 @@ export class SupabaseStorage implements IStorage {
       return r.status === "pending" && due <= twoMonthsLater && due >= now;
     }).length;
 
-    const pendingInvoices = (invoices.data || []).filter((inv: any) => inv.status === "pending").length;
+    const pendingInvoices = allInvoices.filter((inv: any) => inv.status === "pending").length;
 
     return {
       totalCustomers: customers.count || 0,
-      totalOrders: orders.count || 0,
+      totalOrders: allOrders.length,
       pendingOrders,
       completedOrders,
       totalRevenue,
       pendingInvoices,
       upcomingReminders,
-      recentOrders: (orders.data || []).slice(0, 5),
-      recentInvoices: (invoices.data || []).slice(0, 5),
+      recentOrders: allOrders.slice(0, 5),
+      recentInvoices: allInvoices.slice(0, 5),
     };
   }
 }

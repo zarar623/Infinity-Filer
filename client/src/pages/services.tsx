@@ -173,6 +173,8 @@ export default function Services() {
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
 
   const [bundleSearch, setBundleSearch] = useState("");
+  const [editBundleOpen, setEditBundleOpen] = useState(false);
+  const [editingBundleId, setEditingBundleId] = useState<number | null>(null);
   const [bundleForm, setBundleForm] = useState<{
     name: string; description: string; discount_type: string;
     discount_percentage: number; discount_amount: number;
@@ -275,6 +277,38 @@ export default function Services() {
     },
   });
 
+  const updateBundleMutation = useMutation({
+    mutationFn: async () => {
+      if (!editingBundleId) return;
+      const items = bundleForm.selectedServices.map(s => ({
+        service_id: s.id,
+        service_name: s.name,
+        service_category: s.category,
+        service_state: s.state,
+        service_price: s.price,
+        item_discount: bundleForm.discount_type === "per_service" ? s.item_discount : 0,
+      }));
+      await apiRequest("PATCH", `/api/bundles/${editingBundleId}`, {
+        name: bundleForm.name,
+        description: bundleForm.description,
+        discount_type: bundleForm.discount_type,
+        discount_percentage: bundleForm.discount_type === "percentage" ? bundleForm.discount_percentage : 0,
+        discount_amount: bundleForm.discount_type === "fixed" ? bundleForm.discount_amount : 0,
+        total_before_discount: bundleTotalBeforeDiscount,
+        total_after_discount: bundleTotalAfterDiscount,
+        items,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/bundles"] });
+      setEditBundleOpen(false);
+      setEditingBundleId(null);
+      resetBundleForm();
+      toast({ title: "Bundle updated" });
+    },
+    onError: (e) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+  });
+
   const deleteBundleMutation = useMutation({
     mutationFn: async (id: number) => { await apiRequest("DELETE", `/api/bundles/${id}`); },
     onSuccess: () => {
@@ -282,6 +316,42 @@ export default function Services() {
       toast({ title: "Bundle deleted" });
     },
   });
+
+  const resetBundleForm = () => {
+    setBundleForm({ name: "", description: "", discount_type: "percentage", discount_percentage: 0, discount_amount: 0, selectedServices: [] });
+    setBundleSearch("");
+  };
+
+  const openEditBundle = async (bundle: BundlePackage) => {
+    try {
+      const res = await fetch(`/api/bundles/${bundle.id}/items`);
+      const bundleItems: BundleItem[] = await res.json();
+      const selectedServices = bundleItems.map(bi => {
+        const service = services.find(s => s.id === bi.service_id);
+        const price = service ? getServicePrice(service) : Number(bi.service_price);
+        return {
+          id: bi.service_id,
+          name: bi.service_name || service?.name || "Unknown",
+          category: bi.service_category || service?.category || "",
+          state: bi.service_state || service?.state || "",
+          price,
+          item_discount: Number(bi.item_discount) || 0,
+        };
+      });
+      setBundleForm({
+        name: bundle.name,
+        description: bundle.description || "",
+        discount_type: bundle.discount_type || "percentage",
+        discount_percentage: Number(bundle.discount_percentage) || 0,
+        discount_amount: Number(bundle.discount_amount) || 0,
+        selectedServices,
+      });
+      setEditingBundleId(bundle.id);
+      setEditBundleOpen(true);
+    } catch (e) {
+      toast({ title: "Error loading bundle", variant: "destructive" });
+    }
+  };
 
   const handleBulkUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -454,7 +524,7 @@ export default function Services() {
             </Button>
             <input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleBulkUpload} data-testid="input-bulk-upload" />
           </label>
-          <Dialog open={bundleOpen} onOpenChange={(open) => { setBundleOpen(open); if (!open) { setBundleForm({ name: "", description: "", discount_type: "percentage", discount_percentage: 0, discount_amount: 0, selectedServices: [] }); setBundleSearch(""); } }}>
+          <Dialog open={bundleOpen} onOpenChange={(open) => { setBundleOpen(open); if (!open) resetBundleForm(); }}>
             <DialogTrigger asChild><Button variant="secondary" data-testid="button-create-bundle"><Package className="h-4 w-4 mr-2" />Bundle</Button></DialogTrigger>
             <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
               <DialogHeader><DialogTitle>Create Bundle Package</DialogTitle></DialogHeader>
@@ -573,6 +643,126 @@ export default function Services() {
 
                 <Button className="w-full" onClick={() => bundleMutation.mutate()} disabled={!bundleForm.name || bundleForm.selectedServices.length === 0 || bundleMutation.isPending} data-testid="button-save-bundle">
                   {bundleMutation.isPending ? "Creating..." : "Create Bundle"}
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+          <Dialog open={editBundleOpen} onOpenChange={(open) => { setEditBundleOpen(open); if (!open) { setEditingBundleId(null); resetBundleForm(); } }}>
+            <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+              <DialogHeader><DialogTitle>Edit Bundle Package</DialogTitle></DialogHeader>
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <div><Label>Bundle Name</Label><Input value={bundleForm.name} onChange={(e) => setBundleForm({ ...bundleForm, name: e.target.value })} data-testid="input-edit-bundle-name" /></div>
+                  <div><Label>Description</Label><Input value={bundleForm.description} onChange={(e) => setBundleForm({ ...bundleForm, description: e.target.value })} data-testid="input-edit-bundle-desc" /></div>
+                </div>
+
+                <div>
+                  <Label>Search & Add Services</Label>
+                  <div className="relative mt-1">
+                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <Input className="pl-10" placeholder="Search by name, category, or state..." value={bundleSearch} onChange={(e) => setBundleSearch(e.target.value)} data-testid="input-edit-bundle-search" />
+                  </div>
+                  <div className="max-h-40 overflow-y-auto border rounded-md mt-2 divide-y">
+                    {services
+                      .filter(s => {
+                        const q = bundleSearch.toLowerCase();
+                        return (s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q) || s.state.toLowerCase().includes(q)) &&
+                          !bundleForm.selectedServices.some(sel => sel.id === s.id);
+                      })
+                      .map(s => {
+                        const price = getServicePrice(s);
+                        return (
+                          <div key={s.id} className="flex items-center justify-between px-3 py-2 hover:bg-accent/50 cursor-pointer" onClick={() => {
+                            setBundleForm({ ...bundleForm, selectedServices: [...bundleForm.selectedServices, { id: s.id, name: s.name, category: s.category, state: s.state, price, item_discount: 0 }] });
+                          }}>
+                            <div>
+                              <span className="text-sm font-medium">{s.name}</span>
+                              <span className="text-xs text-muted-foreground ml-2">{s.category}{s.state ? ` - ${s.state}` : ""}</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-semibold">${price.toFixed(2)}</span>
+                              <Plus className="h-4 w-4 text-primary" />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    {services.filter(s => {
+                      const q = bundleSearch.toLowerCase();
+                      return (s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q) || s.state.toLowerCase().includes(q)) &&
+                        !bundleForm.selectedServices.some(sel => sel.id === s.id);
+                    }).length === 0 && <p className="p-3 text-xs text-muted-foreground text-center">No matching services</p>}
+                  </div>
+                </div>
+
+                {bundleForm.selectedServices.length > 0 && (
+                  <div>
+                    <Label>Selected Services ({bundleForm.selectedServices.length})</Label>
+                    <div className="border rounded-md mt-1 divide-y">
+                      {bundleForm.selectedServices.map((sel, idx) => (
+                        <div key={sel.id} className="flex items-center justify-between px-3 py-2 gap-2">
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium truncate">{sel.name}</p>
+                            <p className="text-xs text-muted-foreground">{sel.category}{sel.state ? ` - ${sel.state}` : ""}</p>
+                          </div>
+                          <span className="text-sm font-semibold shrink-0">${sel.price.toFixed(2)}</span>
+                          {bundleForm.discount_type === "per_service" && (
+                            <div className="w-24 shrink-0">
+                              <Input type="number" min={0} placeholder="Disc $" value={sel.item_discount || ""} onChange={(e) => {
+                                const updated = [...bundleForm.selectedServices];
+                                updated[idx] = { ...updated[idx], item_discount: Number(e.target.value) };
+                                setBundleForm({ ...bundleForm, selectedServices: updated });
+                              }} className="h-8 text-xs" />
+                            </div>
+                          )}
+                          <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => {
+                            setBundleForm({ ...bundleForm, selectedServices: bundleForm.selectedServices.filter(s => s.id !== sel.id) });
+                          }}>
+                            <X className="h-3 w-3" />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <Label>Discount Type</Label>
+                  <Select value={bundleForm.discount_type} onValueChange={(val) => setBundleForm({ ...bundleForm, discount_type: val, discount_percentage: 0, discount_amount: 0, selectedServices: bundleForm.selectedServices.map(s => ({ ...s, item_discount: 0 })) })}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="percentage">Percentage on Total Package</SelectItem>
+                      <SelectItem value="fixed">Fixed Amount on Total Package</SelectItem>
+                      <SelectItem value="per_service">Discount per Service</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {bundleForm.discount_type === "percentage" && (
+                  <div>
+                    <Label className="text-xs">Discount Percentage (%)</Label>
+                    <Input type="number" min={0} max={100} value={bundleForm.discount_percentage} onChange={(e) => setBundleForm({ ...bundleForm, discount_percentage: Number(e.target.value) })} />
+                  </div>
+                )}
+                {bundleForm.discount_type === "fixed" && (
+                  <div>
+                    <Label className="text-xs">Discount Amount ($)</Label>
+                    <Input type="number" min={0} value={bundleForm.discount_amount} onChange={(e) => setBundleForm({ ...bundleForm, discount_amount: Number(e.target.value) })} />
+                  </div>
+                )}
+                {bundleForm.discount_type === "per_service" && (
+                  <p className="text-xs text-muted-foreground">Enter discount amount for each service in the list above.</p>
+                )}
+
+                {bundleForm.selectedServices.length > 0 && (
+                  <div className="p-3 rounded-md bg-accent/50 space-y-1">
+                    <div className="flex justify-between text-sm"><span>Subtotal</span><span>${bundleTotalBeforeDiscount.toFixed(2)}</span></div>
+                    {bundleTotalDiscount > 0 && <div className="flex justify-between text-sm text-green-600"><span>Discount</span><span>-${bundleTotalDiscount.toFixed(2)}</span></div>}
+                    <div className="flex justify-between text-base font-bold border-t pt-1"><span>Bundle Price</span><span>${bundleTotalAfterDiscount.toFixed(2)}</span></div>
+                  </div>
+                )}
+
+                <Button className="w-full" onClick={() => updateBundleMutation.mutate()} disabled={!bundleForm.name || bundleForm.selectedServices.length === 0 || updateBundleMutation.isPending} data-testid="button-update-bundle">
+                  {updateBundleMutation.isPending ? "Saving..." : "Update Bundle"}
                 </Button>
               </div>
             </DialogContent>
@@ -763,9 +953,14 @@ export default function Services() {
                           <span className="text-sm font-semibold">${Number(bundle.total_after_discount).toFixed(2)}</span>
                         </div>
                       </div>
-                      <Button size="icon" variant="ghost" onClick={() => { if (confirm("Delete this bundle?")) deleteBundleMutation.mutate(bundle.id); }}>
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <Button size="icon" variant="ghost" onClick={() => openEditBundle(bundle)} data-testid={`button-edit-bundle-${bundle.id}`}>
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                        <Button size="icon" variant="ghost" onClick={() => { if (confirm("Delete this bundle?")) deleteBundleMutation.mutate(bundle.id); }} data-testid={`button-delete-bundle-${bundle.id}`}>
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
                     </div>
                   </CardContent>
                 </Card>

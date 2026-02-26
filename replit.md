@@ -41,7 +41,8 @@ Admin portal for Infinity Filer business (US LLC/C-Corp formation services). Bui
 - Compliance reminders (annual reports, franchise tax, BOI)
 - Reports with Excel export
 - Multi-SMTP email system with bulk send
-- Company settings (bank details, company info, Dropbox connection)
+- Company settings (bank details, company info, Dropbox connection, currency conversion tax rate)
+- PKR currency conversion on invoices: live USD→PKR rate from ExchangeRate-API (open.er-api.com), 1-hour server-side cache, configurable bank conversion tax (default 10%), shown on invoice detail + PDF export
 
 ## Dropbox Integration
 - OAuth 2.0 flow: Settings page > "Connect Dropbox" button > Dropbox authorization > callback stores refresh token

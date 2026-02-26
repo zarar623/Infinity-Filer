@@ -224,6 +224,10 @@ export async function runMigrations() {
     `);
 
     await client.query(`
+      ALTER TABLE company_settings ADD COLUMN IF NOT EXISTS currency_conversion_tax NUMERIC DEFAULT 10;
+    `);
+
+    await client.query(`
       ALTER TABLE order_documents ADD COLUMN IF NOT EXISTS document_name TEXT DEFAULT '';
     `);
 

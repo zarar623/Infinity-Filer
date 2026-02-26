@@ -259,6 +259,7 @@ export interface CompanySettings {
   account_number: string;
   iban: string;
   logo_url: string;
+  currency_conversion_tax: number;
   dropbox_refresh_token: string | null;
   updated_at: string;
 }

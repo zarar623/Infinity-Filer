@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Save, Building2, CreditCard, Cloud, CloudOff, Link2, Unlink } from "lucide-react";
+import { Save, Building2, CreditCard, Cloud, CloudOff, Link2, Unlink, Percent } from "lucide-react";
 import type { CompanySettings } from "@shared/schema";
 
 export default function GeneralSettings() {
@@ -30,6 +30,7 @@ export default function GeneralSettings() {
     account_number: "",
     iban: "PK45MEZN0000300108188443",
     logo_url: "",
+    currency_conversion_tax: 10,
   });
 
   useEffect(() => {
@@ -45,6 +46,7 @@ export default function GeneralSettings() {
         account_number: settings.account_number || "",
         iban: settings.iban || "PK45MEZN0000300108188443",
         logo_url: settings.logo_url || "",
+        currency_conversion_tax: settings.currency_conversion_tax ?? 10,
       });
     }
   }, [settings]);
@@ -131,6 +133,29 @@ export default function GeneralSettings() {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2"><Percent className="h-5 w-5" />Currency & Tax</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div>
+            <Label>Currency Conversion Tax (%)</Label>
+            <Input
+              type="number"
+              min="0"
+              max="100"
+              step="0.1"
+              value={form.currency_conversion_tax}
+              onChange={(e) => setForm({ ...form, currency_conversion_tax: Number(e.target.value) })}
+              data-testid="input-currency-tax"
+            />
+            <p className="text-xs text-muted-foreground mt-1">
+              Pakistani bank conversion fee charged when converting USD to PKR. This rate is applied on top of the converted PKR amount on invoices.
+            </p>
+          </div>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

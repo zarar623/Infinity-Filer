@@ -432,6 +432,28 @@ export async function registerRoutes(
     } catch (e) { res.status(500).json({ message: (e as Error).message }); }
   });
 
+  let exchangeRateCache: { rate: number; lastUpdated: string; fetchedAt: number } | null = null;
+  const CACHE_DURATION = 60 * 60 * 1000;
+
+  app.get("/api/exchange-rate", async (_req, res) => {
+    try {
+      if (exchangeRateCache && Date.now() - exchangeRateCache.fetchedAt < CACHE_DURATION) {
+        return res.json({ rate: exchangeRateCache.rate, lastUpdated: exchangeRateCache.lastUpdated });
+      }
+      const response = await fetch("https://open.er-api.com/v6/latest/USD");
+      const data = await response.json() as any;
+      if (data.result !== "success" || !data.rates?.PKR) {
+        return res.status(502).json({ message: "Failed to fetch exchange rate" });
+      }
+      exchangeRateCache = {
+        rate: data.rates.PKR,
+        lastUpdated: data.time_last_update_utc || new Date().toISOString(),
+        fetchedAt: Date.now(),
+      };
+      res.json({ rate: exchangeRateCache.rate, lastUpdated: exchangeRateCache.lastUpdated });
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
   app.get("/api/settings", async (_req, res) => {
     try {
       const data = await storage.getCompanySettings();

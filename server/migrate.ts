@@ -228,6 +228,15 @@ export async function runMigrations() {
     `);
 
     await client.query(`
+      ALTER TABLE invoices ADD COLUMN IF NOT EXISTS pkr_enabled BOOLEAN DEFAULT false;
+      ALTER TABLE invoices ADD COLUMN IF NOT EXISTS pkr_rate NUMERIC DEFAULT 0;
+      ALTER TABLE invoices ADD COLUMN IF NOT EXISTS pkr_tax_rate NUMERIC DEFAULT 0;
+      ALTER TABLE invoices ADD COLUMN IF NOT EXISTS pkr_amount NUMERIC DEFAULT 0;
+      ALTER TABLE invoices ADD COLUMN IF NOT EXISTS pkr_tax_amount NUMERIC DEFAULT 0;
+      ALTER TABLE invoices ADD COLUMN IF NOT EXISTS pkr_total NUMERIC DEFAULT 0;
+    `);
+
+    await client.query(`
       ALTER TABLE order_documents ADD COLUMN IF NOT EXISTS document_name TEXT DEFAULT '';
     `);
 

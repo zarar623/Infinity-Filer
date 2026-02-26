@@ -42,7 +42,11 @@ Admin portal for Infinity Filer business (US LLC/C-Corp formation services). Bui
 - Reports with Excel export
 - Multi-SMTP email system with bulk send
 - Company settings (bank details, company info, Dropbox connection, currency conversion tax rate)
-- PKR currency conversion on invoices: live USD→PKR rate from ExchangeRate-API (open.er-api.com), 1-hour server-side cache, configurable bank conversion tax (default 10%), shown on invoice detail + PDF export
+- PKR currency conversion on invoices: live USD→PKR rate from ExchangeRate-API (open.er-api.com), 1-hour server-side cache, configurable bank conversion tax (default 10%)
+  - PKR conversion is optional per invoice (toggle on create-invoice page)
+  - Exchange rate, tax rate, and all PKR amounts are frozen at invoice creation time (stored in invoices table: pkr_enabled, pkr_rate, pkr_tax_rate, pkr_amount, pkr_tax_amount, pkr_total)
+  - Changing the tax rate in settings only affects new invoices, not existing ones
+  - PKR section appears after Total Due USD and before Payment Information on both detail page and PDF
 
 ## Dropbox Integration
 - OAuth 2.0 flow: Settings page > "Connect Dropbox" button > Dropbox authorization > callback stores refresh token

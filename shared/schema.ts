@@ -126,6 +126,12 @@ export interface Invoice {
   notes: string;
   created_at: string;
   due_date: string;
+  pkr_enabled: boolean;
+  pkr_rate: number;
+  pkr_tax_rate: number;
+  pkr_amount: number;
+  pkr_tax_amount: number;
+  pkr_total: number;
 }
 
 export const insertInvoiceSchema = z.object({
@@ -142,6 +148,12 @@ export const insertInvoiceSchema = z.object({
   status: z.string().default("pending"),
   notes: z.string().default(""),
   due_date: z.string().optional().default(""),
+  pkr_enabled: z.boolean().default(false),
+  pkr_rate: z.number().default(0),
+  pkr_tax_rate: z.number().default(0),
+  pkr_amount: z.number().default(0),
+  pkr_tax_amount: z.number().default(0),
+  pkr_total: z.number().default(0),
 });
 
 export type InsertInvoice = z.infer<typeof insertInvoiceSchema>;

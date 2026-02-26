@@ -34,7 +34,6 @@ export default function InvoiceDetail() {
   const { data: invoice, isLoading } = useQuery<Invoice>({ queryKey: [`/api/invoices/${id}`], enabled: !!id });
   const { data: items = [] } = useQuery<InvoiceItem[]>({ queryKey: [`/api/invoices/${id}/items`], enabled: !!id });
   const { data: settings } = useQuery<CompanySettings>({ queryKey: ["/api/settings"] });
-  const { data: exchangeRate } = useQuery<{ rate: number; lastUpdated: string }>({ queryKey: ["/api/exchange-rate"] });
 
   const updateMutation = useMutation({
     mutationFn: async (status: string) => {
@@ -227,6 +226,27 @@ export default function InvoiceDetail() {
       </div>
     </div>
 
+    ${invoice.pkr_enabled && Number(invoice.pkr_rate) > 0 ? (() => {
+      const fmtPkr = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return `
+    <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:20px;margin-bottom:24px;">
+      <div style="font-size:13px;font-weight:700;color:#065f46;margin-bottom:12px;text-transform:uppercase;letter-spacing:0.5px;">Payment in PKR</div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:#475569;line-height:2;">
+        <span>USD $${Number(invoice.total).toFixed(2)} x ${Number(invoice.pkr_rate).toFixed(2)}</span>
+        <span style="font-weight:600;">PKR ${fmtPkr(Number(invoice.pkr_amount))}</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:#475569;line-height:2;">
+        <span>Currency Conversion Tax (${Number(invoice.pkr_tax_rate)}%)</span>
+        <span style="font-weight:600;">PKR ${fmtPkr(Number(invoice.pkr_tax_amount))}</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:16px;font-weight:800;color:#065f46;border-top:2px solid #a7f3d0;margin-top:8px;padding-top:10px;">
+        <span>Total Payable in PKR</span>
+        <span>PKR ${fmtPkr(Number(invoice.pkr_total))}</span>
+      </div>
+      <div style="font-size:10px;color:#6b7280;margin-top:8px;">Exchange rate: 1 USD = ${Number(invoice.pkr_rate).toFixed(2)} PKR (at time of invoice)</div>
+    </div>`;
+    })() : ""}
+
     ${settings ? `
     <div class="payment-box">
       <div class="payment-title">Payment Information</div>
@@ -236,33 +256,6 @@ export default function InvoiceDetail() {
       <div class="payment-row"><span class="payment-label">IBAN:</span> ${esc(settings.iban)}</div>
     </div>
     ` : ""}
-
-    ${exchangeRate ? (() => {
-      const usdTotal = Number(invoice.total);
-      const rate = exchangeRate.rate;
-      const taxRate = settings?.currency_conversion_tax ?? 10;
-      const pkrAmount = usdTotal * rate;
-      const taxAmount = pkrAmount * (taxRate / 100);
-      const totalPkr = pkrAmount + taxAmount;
-      const fmtPkr = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      return `
-    <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:20px;margin-bottom:24px;">
-      <div style="font-size:13px;font-weight:700;color:#065f46;margin-bottom:12px;text-transform:uppercase;letter-spacing:0.5px;">Payment in PKR</div>
-      <div style="display:flex;justify-content:space-between;font-size:12px;color:#475569;line-height:2;">
-        <span>USD $${usdTotal.toFixed(2)} x ${rate.toFixed(2)}</span>
-        <span style="font-weight:600;">PKR ${fmtPkr(pkrAmount)}</span>
-      </div>
-      <div style="display:flex;justify-content:space-between;font-size:12px;color:#475569;line-height:2;">
-        <span>Currency Conversion Tax (${taxRate}%)</span>
-        <span style="font-weight:600;">PKR ${fmtPkr(taxAmount)}</span>
-      </div>
-      <div style="display:flex;justify-content:space-between;font-size:16px;font-weight:800;color:#065f46;border-top:2px solid #a7f3d0;margin-top:8px;padding-top:10px;">
-        <span>Total Payable in PKR</span>
-        <span>PKR ${fmtPkr(totalPkr)}</span>
-      </div>
-      <div style="font-size:10px;color:#6b7280;margin-top:8px;">Exchange rate: 1 USD = ${rate.toFixed(2)} PKR (updated ${new Date(exchangeRate.lastUpdated).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })})</div>
-    </div>`;
-    })() : ""}
 
     ${invoice.notes ? `
     <div class="notes-box">
@@ -406,6 +399,29 @@ export default function InvoiceDetail() {
             </div>
           </div>
 
+          {invoice.pkr_enabled && Number(invoice.pkr_rate) > 0 && (
+            <div className="p-5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-3">
+              <h4 className="text-sm font-bold uppercase tracking-wide text-emerald-800 dark:text-emerald-300" data-testid="text-pkr-title">Payment in PKR</h4>
+              <div className="space-y-2">
+                <div className="grid grid-cols-[1fr_auto] gap-2 text-sm">
+                  <span className="text-muted-foreground">USD ${Number(invoice.total).toFixed(2)} x {Number(invoice.pkr_rate).toFixed(2)}</span>
+                  <span className="font-medium text-right" data-testid="text-pkr-converted">PKR {Number(invoice.pkr_amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                </div>
+                <div className="grid grid-cols-[1fr_auto] gap-2 text-sm">
+                  <span className="text-muted-foreground">Currency Conversion Tax ({Number(invoice.pkr_tax_rate)}%)</span>
+                  <span className="font-medium text-right" data-testid="text-pkr-tax">PKR {Number(invoice.pkr_tax_amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                </div>
+                <div className="grid grid-cols-[1fr_auto] gap-2 text-base font-bold border-t border-emerald-300 dark:border-emerald-700 pt-2">
+                  <span className="text-emerald-800 dark:text-emerald-300">Total Payable in PKR</span>
+                  <span className="text-emerald-800 dark:text-emerald-300 text-right" data-testid="text-pkr-total">PKR {Number(invoice.pkr_total).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-1" data-testid="text-pkr-rate-info">
+                  Exchange rate: 1 USD = {Number(invoice.pkr_rate).toFixed(2)} PKR (at time of invoice)
+                </p>
+              </div>
+            </div>
+          )}
+
           {settings && (
             <div className="p-5 rounded-lg bg-accent/40 border space-y-1">
               <h4 className="text-sm font-bold uppercase tracking-wide text-primary">Payment Information</h4>
@@ -415,39 +431,6 @@ export default function InvoiceDetail() {
                 <span className="text-muted-foreground font-medium">Account Number:</span><span>{settings.account_number}</span>
                 <span className="text-muted-foreground font-medium">IBAN:</span><span>{settings.iban}</span>
               </div>
-            </div>
-          )}
-
-          {exchangeRate && invoice && (
-            <div className="p-5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-3">
-              <h4 className="text-sm font-bold uppercase tracking-wide text-emerald-800 dark:text-emerald-300" data-testid="text-pkr-title">Payment in PKR</h4>
-              {(() => {
-                const usdTotal = Number(invoice.total);
-                const rate = exchangeRate.rate;
-                const taxRate = settings?.currency_conversion_tax ?? 10;
-                const pkrAmount = usdTotal * rate;
-                const taxAmount = pkrAmount * (taxRate / 100);
-                const totalPkr = pkrAmount + taxAmount;
-                return (
-                  <div className="space-y-2">
-                    <div className="grid grid-cols-[1fr_auto] gap-2 text-sm">
-                      <span className="text-muted-foreground">USD ${usdTotal.toFixed(2)} x {rate.toFixed(2)}</span>
-                      <span className="font-medium text-right" data-testid="text-pkr-converted">PKR {pkrAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                    </div>
-                    <div className="grid grid-cols-[1fr_auto] gap-2 text-sm">
-                      <span className="text-muted-foreground">Currency Conversion Tax ({taxRate}%)</span>
-                      <span className="font-medium text-right" data-testid="text-pkr-tax">PKR {taxAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                    </div>
-                    <div className="grid grid-cols-[1fr_auto] gap-2 text-base font-bold border-t border-emerald-300 dark:border-emerald-700 pt-2">
-                      <span className="text-emerald-800 dark:text-emerald-300">Total Payable in PKR</span>
-                      <span className="text-emerald-800 dark:text-emerald-300 text-right" data-testid="text-pkr-total">PKR {totalPkr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground mt-1" data-testid="text-pkr-rate-info">
-                      Exchange rate: 1 USD = {rate.toFixed(2)} PKR (updated {new Date(exchangeRate.lastUpdated).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })})
-                    </p>
-                  </div>
-                );
-              })()}
             </div>
           )}
 

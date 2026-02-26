@@ -10,8 +10,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { Switch } from "@/components/ui/switch";
 import { Plus, Trash2, ArrowLeft, Package, Search } from "lucide-react";
-import type { Customer, Service, BundlePackage, BundleItem } from "@shared/schema";
+import type { Customer, Service, BundlePackage, BundleItem, CompanySettings } from "@shared/schema";
 import { Link } from "wouter";
 
 const STATE_SPECIFIC_CATEGORIES = ["LLC Formation", "C-Corp Formation"];
@@ -39,6 +40,8 @@ export default function CreateInvoice() {
   const { data: customers = [] } = useQuery<Customer[]>({ queryKey: ["/api/customers"] });
   const { data: services = [] } = useQuery<Service[]>({ queryKey: ["/api/services"] });
   const { data: bundles = [] } = useQuery<BundlePackage[]>({ queryKey: ["/api/bundles"] });
+  const { data: settings } = useQuery<CompanySettings>({ queryKey: ["/api/settings"] });
+  const { data: exchangeRate } = useQuery<{ rate: number; lastUpdated: string }>({ queryKey: ["/api/exchange-rate"] });
 
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [items, setItems] = useState<LineItem[]>([{ description: "", state: "", quantity: 1, unit_price: 0, service_id: null, includes: [] }]);
@@ -49,6 +52,7 @@ export default function CreateInvoice() {
   const [dueDate, setDueDate] = useState("");
   const [serviceSearch, setServiceSearch] = useState("");
   const [serviceTab, setServiceTab] = useState("services");
+  const [pkrEnabled, setPkrEnabled] = useState(false);
 
   const subtotal = items.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
   const discCalc = discountPercentage > 0 ? subtotal * (discountPercentage / 100) : discountAmount;
@@ -152,6 +156,17 @@ export default function CreateInvoice() {
         service_id: item.service_id,
         includes: item.includes || [],
       }));
+
+      let pkrData: any = { pkr_enabled: false, pkr_rate: 0, pkr_tax_rate: 0, pkr_amount: 0, pkr_tax_amount: 0, pkr_total: 0 };
+      if (pkrEnabled && exchangeRate) {
+        const rate = exchangeRate.rate;
+        const taxRate = settings?.currency_conversion_tax ?? 10;
+        const pkrAmount = total * rate;
+        const pkrTaxAmount = pkrAmount * (taxRate / 100);
+        const pkrTotal = pkrAmount + pkrTaxAmount;
+        pkrData = { pkr_enabled: true, pkr_rate: rate, pkr_tax_rate: taxRate, pkr_amount: pkrAmount, pkr_tax_amount: pkrTaxAmount, pkr_total: pkrTotal };
+      }
+
       const res = await apiRequest("POST", "/api/invoices", {
         customer_id: selectedCustomer.id,
         customer_name: selectedCustomer.individual_name,
@@ -166,6 +181,7 @@ export default function CreateInvoice() {
         notes,
         due_date: dueDate,
         items: invoiceItems,
+        ...pkrData,
       });
       return res.json();
     },
@@ -393,7 +409,33 @@ export default function CreateInvoice() {
             <CardContent className="space-y-3">
               <div className="flex justify-between text-sm"><span>Subtotal</span><span>${subtotal.toFixed(2)}</span></div>
               {discCalc > 0 && <div className="flex justify-between text-sm text-green-600"><span>Discount</span><span>-${discCalc.toFixed(2)}</span></div>}
-              <div className="flex justify-between text-lg font-bold border-t pt-2"><span>Total</span><span data-testid="text-invoice-total">${total.toFixed(2)}</span></div>
+              <div className="flex justify-between text-lg font-bold border-t pt-2"><span>Total (USD)</span><span data-testid="text-invoice-total">${total.toFixed(2)}</span></div>
+
+              <div className="border-t pt-3 mt-3 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <Label className="text-xs font-medium">Include PKR Conversion</Label>
+                    <p className="text-[10px] text-muted-foreground">Add currency conversion with {settings?.currency_conversion_tax ?? 10}% bank tax</p>
+                  </div>
+                  <Switch checked={pkrEnabled} onCheckedChange={setPkrEnabled} data-testid="switch-pkr-enabled" />
+                </div>
+                {pkrEnabled && exchangeRate && total > 0 && (() => {
+                  const rate = exchangeRate.rate;
+                  const taxRate = settings?.currency_conversion_tax ?? 10;
+                  const pkrAmount = total * rate;
+                  const pkrTaxAmount = pkrAmount * (taxRate / 100);
+                  const pkrTotal = pkrAmount + pkrTaxAmount;
+                  const fmtPkr = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                  return (
+                    <div className="p-3 rounded-md bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-1.5">
+                      <div className="flex justify-between text-xs"><span className="text-muted-foreground">PKR Amount</span><span data-testid="text-create-pkr-amount">PKR {fmtPkr(pkrAmount)}</span></div>
+                      <div className="flex justify-between text-xs"><span className="text-muted-foreground">Conv. Tax ({taxRate}%)</span><span data-testid="text-create-pkr-tax">PKR {fmtPkr(pkrTaxAmount)}</span></div>
+                      <div className="flex justify-between text-sm font-bold border-t border-emerald-300 dark:border-emerald-700 pt-1.5"><span className="text-emerald-800 dark:text-emerald-300">Total PKR</span><span className="text-emerald-800 dark:text-emerald-300" data-testid="text-create-pkr-total">PKR {fmtPkr(pkrTotal)}</span></div>
+                      <p className="text-[10px] text-muted-foreground">Rate: 1 USD = {rate.toFixed(2)} PKR</p>
+                    </div>
+                  );
+                })()}
+              </div>
             </CardContent>
           </Card>
 

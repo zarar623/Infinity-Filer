@@ -168,6 +168,7 @@ export interface InvoiceItem {
   unit_price: number;
   total: number;
   includes: string[];
+  currency_tax: boolean;
 }
 
 export interface Order {

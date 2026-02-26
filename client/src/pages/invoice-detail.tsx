@@ -89,7 +89,7 @@ export default function InvoiceDetail() {
         : "";
       return `
         <tr>
-          <td style="padding:12px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#1f2937;">${esc(item.description)}</td>
+          <td style="padding:12px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#1f2937;">${esc(item.description)}${invoice.pkr_enabled && item.currency_tax ? ' <span style="display:inline-block;font-size:9px;padding:1px 5px;border:1px solid #a7f3d0;color:#047857;border-radius:3px;margin-left:6px;vertical-align:middle;">Tax</span>' : ''}</td>
           <td style="padding:12px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#6b7280;text-align:center;">${esc(item.state) || "-"}</td>
           <td style="padding:12px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#1f2937;text-align:center;">${item.quantity}</td>
           <td style="padding:12px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#1f2937;text-align:right;">$${Number(item.unit_price).toFixed(2)}</td>
@@ -228,6 +228,8 @@ export default function InvoiceDetail() {
 
     ${invoice.pkr_enabled && Number(invoice.pkr_rate) > 0 ? (() => {
       const fmtPkr = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const taxedCount = items.filter(i => i.currency_tax && Number(i.unit_price) > 0).length;
+      const totalCount = items.filter(i => Number(i.unit_price) > 0).length;
       return `
     <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:20px;margin-bottom:24px;">
       <div style="font-size:13px;font-weight:700;color:#065f46;margin-bottom:12px;text-transform:uppercase;letter-spacing:0.5px;">Payment in PKR</div>
@@ -236,7 +238,7 @@ export default function InvoiceDetail() {
         <span style="font-weight:600;">PKR ${fmtPkr(Number(invoice.pkr_amount))}</span>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:12px;color:#475569;line-height:2;">
-        <span>Currency Conversion Tax (${Number(invoice.pkr_tax_rate)}%)</span>
+        <span>Currency Conversion Tax (${Number(invoice.pkr_tax_rate)}%) <span style="font-size:10px;">(${taxedCount}/${totalCount} items)</span></span>
         <span style="font-weight:600;">PKR ${fmtPkr(Number(invoice.pkr_tax_amount))}</span>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:16px;font-weight:800;color:#065f46;border-top:2px solid #a7f3d0;margin-top:8px;padding-top:10px;">
@@ -368,7 +370,12 @@ export default function InvoiceDetail() {
                 {items.map((item) => (
                   <tr key={item.id} className="border-b">
                     <td className="p-3">
-                      <span>{item.description}</span>
+                      <div className="flex items-center gap-1.5">
+                        <span>{item.description}</span>
+                        {invoice.pkr_enabled && item.currency_tax && (
+                          <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-emerald-300 text-emerald-700 dark:text-emerald-400 shrink-0">Tax</Badge>
+                        )}
+                      </div>
                       {item.includes && item.includes.length > 0 && (
                         <div className="mt-1.5 p-2 rounded-md bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 text-xs text-green-800 dark:text-green-300">
                           <span className="font-semibold">Includes:</span> {item.includes.join(" | ")}
@@ -399,28 +406,36 @@ export default function InvoiceDetail() {
             </div>
           </div>
 
-          {invoice.pkr_enabled && Number(invoice.pkr_rate) > 0 && (
-            <div className="p-5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-3">
-              <h4 className="text-sm font-bold uppercase tracking-wide text-emerald-800 dark:text-emerald-300" data-testid="text-pkr-title">Payment in PKR</h4>
-              <div className="space-y-2">
-                <div className="grid grid-cols-[1fr_auto] gap-2 text-sm">
-                  <span className="text-muted-foreground">USD ${Number(invoice.total).toFixed(2)} x {Number(invoice.pkr_rate).toFixed(2)}</span>
-                  <span className="font-medium text-right" data-testid="text-pkr-converted">PKR {Number(invoice.pkr_amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+          {invoice.pkr_enabled && Number(invoice.pkr_rate) > 0 && (() => {
+            const fmtPkr = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            const taxedCount = items.filter(i => i.currency_tax && Number(i.unit_price) > 0).length;
+            const totalCount = items.filter(i => Number(i.unit_price) > 0).length;
+            return (
+              <div className="p-5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-3">
+                <h4 className="text-sm font-bold uppercase tracking-wide text-emerald-800 dark:text-emerald-300" data-testid="text-pkr-title">Payment in PKR</h4>
+                <div className="space-y-2">
+                  <div className="grid grid-cols-[1fr_auto] gap-2 text-sm">
+                    <span className="text-muted-foreground">USD ${Number(invoice.total).toFixed(2)} x {Number(invoice.pkr_rate).toFixed(2)}</span>
+                    <span className="font-medium text-right" data-testid="text-pkr-converted">PKR {fmtPkr(Number(invoice.pkr_amount))}</span>
+                  </div>
+                  <div className="grid grid-cols-[1fr_auto] gap-2 text-sm">
+                    <span className="text-muted-foreground">
+                      Currency Conversion Tax ({Number(invoice.pkr_tax_rate)}%)
+                      <span className="text-[10px] ml-1">({taxedCount}/{totalCount} items)</span>
+                    </span>
+                    <span className="font-medium text-right" data-testid="text-pkr-tax">PKR {fmtPkr(Number(invoice.pkr_tax_amount))}</span>
+                  </div>
+                  <div className="grid grid-cols-[1fr_auto] gap-2 text-base font-bold border-t border-emerald-300 dark:border-emerald-700 pt-2">
+                    <span className="text-emerald-800 dark:text-emerald-300">Total Payable in PKR</span>
+                    <span className="text-emerald-800 dark:text-emerald-300 text-right" data-testid="text-pkr-total">PKR {fmtPkr(Number(invoice.pkr_total))}</span>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground mt-1" data-testid="text-pkr-rate-info">
+                    Exchange rate: 1 USD = {Number(invoice.pkr_rate).toFixed(2)} PKR (at time of invoice)
+                  </p>
                 </div>
-                <div className="grid grid-cols-[1fr_auto] gap-2 text-sm">
-                  <span className="text-muted-foreground">Currency Conversion Tax ({Number(invoice.pkr_tax_rate)}%)</span>
-                  <span className="font-medium text-right" data-testid="text-pkr-tax">PKR {Number(invoice.pkr_tax_amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                </div>
-                <div className="grid grid-cols-[1fr_auto] gap-2 text-base font-bold border-t border-emerald-300 dark:border-emerald-700 pt-2">
-                  <span className="text-emerald-800 dark:text-emerald-300">Total Payable in PKR</span>
-                  <span className="text-emerald-800 dark:text-emerald-300 text-right" data-testid="text-pkr-total">PKR {Number(invoice.pkr_total).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                </div>
-                <p className="text-[11px] text-muted-foreground mt-1" data-testid="text-pkr-rate-info">
-                  Exchange rate: 1 USD = {Number(invoice.pkr_rate).toFixed(2)} PKR (at time of invoice)
-                </p>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {settings && (
             <div className="p-5 rounded-lg bg-accent/40 border space-y-1">

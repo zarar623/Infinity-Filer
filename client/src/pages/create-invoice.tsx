@@ -32,6 +32,7 @@ interface LineItem {
   service_id: number | null;
   includes: string[];
   fromBundle?: string;
+  currencyTax: boolean;
 }
 
 export default function CreateInvoice() {
@@ -44,7 +45,7 @@ export default function CreateInvoice() {
   const { data: exchangeRate } = useQuery<{ rate: number; lastUpdated: string }>({ queryKey: ["/api/exchange-rate"] });
 
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
-  const [items, setItems] = useState<LineItem[]>([{ description: "", state: "", quantity: 1, unit_price: 0, service_id: null, includes: [] }]);
+  const [items, setItems] = useState<LineItem[]>([{ description: "", state: "", quantity: 1, unit_price: 0, service_id: null, includes: [], currencyTax: true }]);
   const [discountPercentage, setDiscountPercentage] = useState(0);
   const [discountAmount, setDiscountAmount] = useState(0);
   const [discountNote, setDiscountNote] = useState("");
@@ -58,7 +59,7 @@ export default function CreateInvoice() {
   const discCalc = discountPercentage > 0 ? subtotal * (discountPercentage / 100) : discountAmount;
   const total = subtotal - discCalc;
 
-  const addItem = () => setItems([...items, { description: "", state: "", quantity: 1, unit_price: 0, service_id: null, includes: [] }]);
+  const addItem = () => setItems([...items, { description: "", state: "", quantity: 1, unit_price: 0, service_id: null, includes: [], currencyTax: true }]);
   const removeItem = (index: number) => setItems(items.filter((_, i) => i !== index));
 
   const updateItem = (index: number, field: string, value: any) => {
@@ -79,6 +80,7 @@ export default function CreateInvoice() {
         unit_price: totalPrice,
         service_id: service.id,
         includes: service.includes || [],
+        currencyTax: true,
       };
       setItems(updated);
     }
@@ -112,6 +114,7 @@ export default function CreateInvoice() {
         service_id: bi.service_id,
         includes: service?.includes || [],
         fromBundle: bundle.name,
+        currencyTax: true,
       };
     });
 
@@ -126,6 +129,7 @@ export default function CreateInvoice() {
         service_id: null,
         includes: [],
         fromBundle: bundle.name,
+        currencyTax: false,
       });
     } else if (bundle.discount_type === "fixed" && Number(bundle.discount_amount) > 0) {
       newItems.push({
@@ -136,6 +140,7 @@ export default function CreateInvoice() {
         service_id: null,
         includes: [],
         fromBundle: bundle.name,
+        currencyTax: false,
       });
     }
 
@@ -147,7 +152,8 @@ export default function CreateInvoice() {
   const createMutation = useMutation({
     mutationFn: async () => {
       if (!selectedCustomer) throw new Error("Select a customer");
-      const invoiceItems = items.filter(i => i.description).map(item => ({
+      const validItems = items.filter(i => i.description);
+      const invoiceItems = validItems.map(item => ({
         description: item.description,
         state: item.state,
         quantity: item.quantity,
@@ -155,6 +161,7 @@ export default function CreateInvoice() {
         total: item.quantity * item.unit_price,
         service_id: item.service_id,
         includes: item.includes || [],
+        currency_tax: item.currencyTax,
       }));
 
       let pkrData: any = { pkr_enabled: false, pkr_rate: 0, pkr_tax_rate: 0, pkr_amount: 0, pkr_tax_amount: 0, pkr_total: 0 };
@@ -162,7 +169,10 @@ export default function CreateInvoice() {
         const rate = exchangeRate.rate;
         const taxRate = settings?.currency_conversion_tax ?? 10;
         const pkrAmount = total * rate;
-        const pkrTaxAmount = pkrAmount * (taxRate / 100);
+        const taxableTotal = validItems.filter(i => i.currencyTax).reduce((sum, i) => sum + i.quantity * i.unit_price, 0);
+        const discountRatio = subtotal > 0 ? total / subtotal : 1;
+        const taxableAfterDiscount = taxableTotal * discountRatio;
+        const pkrTaxAmount = taxableAfterDiscount * rate * (taxRate / 100);
         const pkrTotal = pkrAmount + pkrTaxAmount;
         pkrData = { pkr_enabled: true, pkr_rate: rate, pkr_tax_rate: taxRate, pkr_amount: pkrAmount, pkr_tax_amount: pkrTaxAmount, pkr_total: pkrTotal };
       }
@@ -301,7 +311,21 @@ export default function CreateInvoice() {
                       </ul>
                     </div>
                   )}
-                  <p className="text-sm font-medium text-right">Line Total: ${(item.quantity * item.unit_price).toFixed(2)}</p>
+                  <div className="flex items-center justify-between">
+                    {pkrEnabled && item.unit_price > 0 && (
+                      <label className="flex items-center gap-2 cursor-pointer" data-testid={`label-currency-tax-${index}`}>
+                        <input
+                          type="checkbox"
+                          checked={item.currencyTax}
+                          onChange={(e) => updateItem(index, "currencyTax", e.target.checked)}
+                          className="rounded border-gray-300"
+                          data-testid={`checkbox-currency-tax-${index}`}
+                        />
+                        <span className="text-xs text-muted-foreground">Conv. Tax</span>
+                      </label>
+                    )}
+                    <p className="text-sm font-medium text-right ml-auto">Line Total: ${(item.quantity * item.unit_price).toFixed(2)}</p>
+                  </div>
                 </div>
               ))}
             </CardContent>
@@ -335,6 +359,7 @@ export default function CreateInvoice() {
                           unit_price: price,
                           service_id: s.id,
                           includes: s.includes || [],
+                          currencyTax: true,
                         };
                         const hasEmptyFirst = items.length === 1 && !items[0].description;
                         setItems(hasEmptyFirst ? [newItem] : [...items, newItem]);
@@ -415,21 +440,30 @@ export default function CreateInvoice() {
                 <div className="flex items-center justify-between">
                   <div>
                     <Label className="text-xs font-medium">Include PKR Conversion</Label>
-                    <p className="text-[10px] text-muted-foreground">Add currency conversion with {settings?.currency_conversion_tax ?? 10}% bank tax</p>
+                    <p className="text-[10px] text-muted-foreground">Convert to PKR with per-item tax option ({settings?.currency_conversion_tax ?? 10}%)</p>
                   </div>
                   <Switch checked={pkrEnabled} onCheckedChange={setPkrEnabled} data-testid="switch-pkr-enabled" />
                 </div>
                 {pkrEnabled && exchangeRate && total > 0 && (() => {
                   const rate = exchangeRate.rate;
                   const taxRate = settings?.currency_conversion_tax ?? 10;
+                  const validItems = items.filter(i => i.description);
                   const pkrAmount = total * rate;
-                  const pkrTaxAmount = pkrAmount * (taxRate / 100);
+                  const taxableTotal = validItems.filter(i => i.currencyTax).reduce((sum, i) => sum + i.quantity * i.unit_price, 0);
+                  const discountRatio = subtotal > 0 ? total / subtotal : 1;
+                  const taxableAfterDiscount = taxableTotal * discountRatio;
+                  const pkrTaxAmount = taxableAfterDiscount * rate * (taxRate / 100);
                   const pkrTotal = pkrAmount + pkrTaxAmount;
+                  const taxedCount = validItems.filter(i => i.currencyTax && i.unit_price > 0).length;
+                  const totalCount = validItems.filter(i => i.unit_price > 0).length;
                   const fmtPkr = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                   return (
                     <div className="p-3 rounded-md bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-1.5">
                       <div className="flex justify-between text-xs"><span className="text-muted-foreground">PKR Amount</span><span data-testid="text-create-pkr-amount">PKR {fmtPkr(pkrAmount)}</span></div>
-                      <div className="flex justify-between text-xs"><span className="text-muted-foreground">Conv. Tax ({taxRate}%)</span><span data-testid="text-create-pkr-tax">PKR {fmtPkr(pkrTaxAmount)}</span></div>
+                      <div className="flex justify-between text-xs">
+                        <span className="text-muted-foreground">Conv. Tax ({taxRate}%) <span className="text-[10px]">({taxedCount}/{totalCount} items)</span></span>
+                        <span data-testid="text-create-pkr-tax">PKR {fmtPkr(pkrTaxAmount)}</span>
+                      </div>
                       <div className="flex justify-between text-sm font-bold border-t border-emerald-300 dark:border-emerald-700 pt-1.5"><span className="text-emerald-800 dark:text-emerald-300">Total PKR</span><span className="text-emerald-800 dark:text-emerald-300" data-testid="text-create-pkr-total">PKR {fmtPkr(pkrTotal)}</span></div>
                       <p className="text-[10px] text-muted-foreground">Rate: 1 USD = {rate.toFixed(2)} PKR</p>
                     </div>

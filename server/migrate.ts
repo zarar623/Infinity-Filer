@@ -234,6 +234,7 @@ export async function runMigrations() {
       ALTER TABLE invoices ADD COLUMN IF NOT EXISTS pkr_amount NUMERIC DEFAULT 0;
       ALTER TABLE invoices ADD COLUMN IF NOT EXISTS pkr_tax_amount NUMERIC DEFAULT 0;
       ALTER TABLE invoices ADD COLUMN IF NOT EXISTS pkr_total NUMERIC DEFAULT 0;
+      ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS currency_tax BOOLEAN DEFAULT false;
     `);
 
     await client.query(`

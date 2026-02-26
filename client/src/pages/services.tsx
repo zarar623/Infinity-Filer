@@ -1,19 +1,30 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Trash2, Search, Upload, Download, Package } from "lucide-react";
+import { Plus, Trash2, Search, Upload, Download, Package, Pencil, X, CheckSquare } from "lucide-react";
 import { US_STATES } from "@shared/schema";
 import type { Service, BundlePackage } from "@shared/schema";
+
+const CATEGORIES = ["LLC Formation", "C-Corp Formation", "ITIN", "Taxation", "Trademark", "US Banking", "UK Ltd", "UK Trademark"];
+
+const emptyForm = {
+  name: "", category: "LLC Formation", type: "state_specific", state: "",
+  state_fee: 0, agent_fee: 0, unique_address: 0, vyke_number: 0,
+  service_charges: 0, annual_report_fee: 0, annual_report_deadline: "",
+  state_tax_rate: "", federal_tax: "", additional_requirements: "",
+  annual_franchise_tax: 0, includes: [] as string[],
+};
 
 export default function Services() {
   const { toast } = useToast();
@@ -22,15 +33,12 @@ export default function Services() {
   const [stateFilter, setStateFilter] = useState("all");
   const [addOpen, setAddOpen] = useState(false);
   const [bundleOpen, setBundleOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
 
-  const [form, setForm] = useState({
-    name: "", category: "LLC Formation", type: "state_specific", state: "",
-    state_fee: 0, agent_fee: 0, unique_address: 0, vyke_number: 0,
-    service_charges: 0, annual_report_fee: 0, annual_report_deadline: "",
-    state_tax_rate: "", federal_tax: "", additional_requirements: "",
-    annual_franchise_tax: 0, includes: [] as string[],
-  });
+  const [form, setForm] = useState({ ...emptyForm });
   const [newInclude, setNewInclude] = useState("");
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
 
   const [bundleForm, setBundleForm] = useState({ name: "", description: "", discount_percentage: 0, discount_amount: 0, service_ids: [] as number[] });
 
@@ -44,7 +52,23 @@ export default function Services() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/services"] });
       setAddOpen(false);
+      setForm({ ...emptyForm });
       toast({ title: "Service created" });
+    },
+    onError: (e) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: async () => {
+      if (!editingId) return;
+      await apiRequest("PATCH", `/api/services/${editingId}`, form);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/services"] });
+      setEditOpen(false);
+      setEditingId(null);
+      setForm({ ...emptyForm });
+      toast({ title: "Service updated" });
     },
     onError: (e) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
@@ -55,6 +79,18 @@ export default function Services() {
       queryClient.invalidateQueries({ queryKey: ["/api/services"] });
       toast({ title: "Service deleted" });
     },
+  });
+
+  const bulkDeleteMutation = useMutation({
+    mutationFn: async (ids: number[]) => {
+      await apiRequest("POST", "/api/services/bulk-delete", { ids });
+    },
+    onSuccess: (_, ids) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/services"] });
+      setSelectedIds(new Set());
+      toast({ title: `${ids.length} services deleted` });
+    },
+    onError: (e) => toast({ title: "Delete failed", description: e.message, variant: "destructive" }),
   });
 
   const bundleMutation = useMutation({
@@ -176,7 +212,133 @@ export default function Services() {
     return matchesSearch && matchesCategory && matchesState;
   });
 
+  const filteredIds = filtered.map(s => s.id);
+  const allFilteredSelected = filtered.length > 0 && filtered.every(s => selectedIds.has(s.id));
+  const someSelected = selectedIds.size > 0;
+
+  const toggleSelectAll = () => {
+    if (allFilteredSelected) {
+      const next = new Set(selectedIds);
+      filteredIds.forEach(id => next.delete(id));
+      setSelectedIds(next);
+    } else {
+      const next = new Set(selectedIds);
+      filteredIds.forEach(id => next.add(id));
+      setSelectedIds(next);
+    }
+  };
+
+  const toggleSelect = (id: number) => {
+    const next = new Set(selectedIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setSelectedIds(next);
+  };
+
+  const openEdit = (service: Service) => {
+    setEditingId(service.id);
+    setForm({
+      name: service.name,
+      category: service.category,
+      type: service.type || "state_specific",
+      state: service.state,
+      state_fee: Number(service.state_fee),
+      agent_fee: Number(service.agent_fee),
+      unique_address: Number(service.unique_address),
+      vyke_number: Number(service.vyke_number),
+      service_charges: Number(service.service_charges),
+      annual_report_fee: Number(service.annual_report_fee),
+      annual_report_deadline: service.annual_report_deadline,
+      state_tax_rate: service.state_tax_rate,
+      federal_tax: service.federal_tax,
+      additional_requirements: service.additional_requirements,
+      annual_franchise_tax: Number(service.annual_franchise_tax),
+      includes: service.includes || [],
+    });
+    setEditOpen(true);
+  };
+
   const categories = [...new Set(services.map(s => s.category))];
+
+  const ServiceFormFields = ({ isEdit }: { isEdit?: boolean }) => (
+    <div className="space-y-3">
+      <div><Label>Name</Label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} data-testid="input-service-name" /></div>
+      <div>
+        <Label>Category</Label>
+        <Select value={form.category} onValueChange={(val) => setForm({ ...form, category: val })}>
+          <SelectTrigger data-testid="select-service-category"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {CATEGORIES.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      <div>
+        <Label>State</Label>
+        <Select value={form.state} onValueChange={(val) => setForm({ ...form, state: val })}>
+          <SelectTrigger data-testid="select-service-state"><SelectValue placeholder="Select state (optional)" /></SelectTrigger>
+          <SelectContent>{US_STATES.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+        </Select>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div><Label className="text-xs">State Fee</Label><Input type="number" value={form.state_fee} onChange={(e) => setForm({ ...form, state_fee: Number(e.target.value) })} data-testid="input-state-fee" /></div>
+        <div><Label className="text-xs">Agent Fee</Label><Input type="number" value={form.agent_fee} onChange={(e) => setForm({ ...form, agent_fee: Number(e.target.value) })} data-testid="input-agent-fee" /></div>
+        <div><Label className="text-xs">Unique Address</Label><Input type="number" value={form.unique_address} onChange={(e) => setForm({ ...form, unique_address: Number(e.target.value) })} /></div>
+        <div><Label className="text-xs">Vyke Number</Label><Input type="number" value={form.vyke_number} onChange={(e) => setForm({ ...form, vyke_number: Number(e.target.value) })} /></div>
+        <div><Label className="text-xs">Service Charges</Label><Input type="number" value={form.service_charges} onChange={(e) => setForm({ ...form, service_charges: Number(e.target.value) })} data-testid="input-service-charges" /></div>
+        <div><Label className="text-xs">Annual Report Fee</Label><Input type="number" value={form.annual_report_fee} onChange={(e) => setForm({ ...form, annual_report_fee: Number(e.target.value) })} /></div>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div><Label className="text-xs">Annual Franchise Tax</Label><Input type="number" value={form.annual_franchise_tax} onChange={(e) => setForm({ ...form, annual_franchise_tax: Number(e.target.value) })} /></div>
+        <div><Label className="text-xs">Annual Report Deadline</Label><Input value={form.annual_report_deadline} onChange={(e) => setForm({ ...form, annual_report_deadline: e.target.value })} /></div>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div><Label className="text-xs">State Tax Rate</Label><Input value={form.state_tax_rate} onChange={(e) => setForm({ ...form, state_tax_rate: e.target.value })} /></div>
+        <div><Label className="text-xs">Federal Tax</Label><Input value={form.federal_tax} onChange={(e) => setForm({ ...form, federal_tax: e.target.value })} /></div>
+      </div>
+      <div><Label className="text-xs">Additional Requirements</Label><Input value={form.additional_requirements} onChange={(e) => setForm({ ...form, additional_requirements: e.target.value })} /></div>
+      <div>
+        <Label className="text-xs">What's Included in Package</Label>
+        <div className="flex items-center gap-2 mt-1">
+          <Input
+            value={newInclude}
+            onChange={(e) => setNewInclude(e.target.value)}
+            placeholder="e.g. EIN Number, Operating Agreement..."
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && newInclude.trim()) {
+                e.preventDefault();
+                setForm({ ...form, includes: [...form.includes, newInclude.trim()] });
+                setNewInclude("");
+              }
+            }}
+            data-testid="input-include-item"
+          />
+          <Button type="button" size="sm" variant="secondary" onClick={() => {
+            if (newInclude.trim()) {
+              setForm({ ...form, includes: [...form.includes, newInclude.trim()] });
+              setNewInclude("");
+            }
+          }} data-testid="button-add-include">
+            <Plus className="h-4 w-4" />
+          </Button>
+        </div>
+        {form.includes.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {form.includes.map((inc, i) => (
+              <span key={i} className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded-md bg-accent">
+                {inc}
+                <button onClick={() => setForm({ ...form, includes: form.includes.filter((_, idx) => idx !== i) })} className="text-muted-foreground hover:text-foreground">
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+      <Button className="w-full" onClick={() => isEdit ? updateMutation.mutate() : createMutation.mutate()} disabled={!form.name || (isEdit ? updateMutation.isPending : createMutation.isPending)} data-testid={isEdit ? "button-save-edit" : "button-save-service"}>
+        {(isEdit ? updateMutation.isPending : createMutation.isPending) ? "Saving..." : isEdit ? "Update Service" : "Save Service"}
+      </Button>
+    </div>
+  );
 
   return (
     <div className="p-6 space-y-6">
@@ -225,93 +387,22 @@ export default function Services() {
               </div>
             </DialogContent>
           </Dialog>
-          <Dialog open={addOpen} onOpenChange={setAddOpen}>
+          <Dialog open={addOpen} onOpenChange={(open) => { setAddOpen(open); if (!open) setForm({ ...emptyForm }); }}>
             <DialogTrigger asChild><Button data-testid="button-add-service"><Plus className="h-4 w-4 mr-2" />Add Service</Button></DialogTrigger>
             <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
               <DialogHeader><DialogTitle>Add Service</DialogTitle></DialogHeader>
-              <div className="space-y-3">
-                <div><Label>Name</Label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-                <div>
-                  <Label>Category</Label>
-                  <Select value={form.category} onValueChange={(val) => setForm({ ...form, category: val })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="LLC Formation">LLC Formation</SelectItem>
-                      <SelectItem value="C-Corp Formation">C-Corp Formation</SelectItem>
-                      <SelectItem value="ITIN">ITIN</SelectItem>
-                      <SelectItem value="Taxation">Taxation</SelectItem>
-                      <SelectItem value="Trademark">Trademark</SelectItem>
-                      <SelectItem value="US Banking">US Banking</SelectItem>
-                      <SelectItem value="UK Ltd">UK Ltd</SelectItem>
-                      <SelectItem value="UK Trademark">UK Trademark</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <Label>State</Label>
-                  <Select value={form.state} onValueChange={(val) => setForm({ ...form, state: val })}>
-                    <SelectTrigger><SelectValue placeholder="Select state (optional)" /></SelectTrigger>
-                    <SelectContent>{US_STATES.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-                  </Select>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div><Label className="text-xs">State Fee</Label><Input type="number" value={form.state_fee} onChange={(e) => setForm({ ...form, state_fee: Number(e.target.value) })} /></div>
-                  <div><Label className="text-xs">Agent Fee</Label><Input type="number" value={form.agent_fee} onChange={(e) => setForm({ ...form, agent_fee: Number(e.target.value) })} /></div>
-                  <div><Label className="text-xs">Unique Address</Label><Input type="number" value={form.unique_address} onChange={(e) => setForm({ ...form, unique_address: Number(e.target.value) })} /></div>
-                  <div><Label className="text-xs">Vyke Number</Label><Input type="number" value={form.vyke_number} onChange={(e) => setForm({ ...form, vyke_number: Number(e.target.value) })} /></div>
-                  <div><Label className="text-xs">Service Charges</Label><Input type="number" value={form.service_charges} onChange={(e) => setForm({ ...form, service_charges: Number(e.target.value) })} /></div>
-                  <div><Label className="text-xs">Annual Report Fee</Label><Input type="number" value={form.annual_report_fee} onChange={(e) => setForm({ ...form, annual_report_fee: Number(e.target.value) })} /></div>
-                </div>
-                <div><Label className="text-xs">Annual Report Deadline</Label><Input value={form.annual_report_deadline} onChange={(e) => setForm({ ...form, annual_report_deadline: e.target.value })} /></div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div><Label className="text-xs">State Tax Rate</Label><Input value={form.state_tax_rate} onChange={(e) => setForm({ ...form, state_tax_rate: e.target.value })} /></div>
-                  <div><Label className="text-xs">Federal Tax</Label><Input value={form.federal_tax} onChange={(e) => setForm({ ...form, federal_tax: e.target.value })} /></div>
-                </div>
-                <div><Label className="text-xs">Additional Requirements</Label><Input value={form.additional_requirements} onChange={(e) => setForm({ ...form, additional_requirements: e.target.value })} /></div>
-                <div>
-                  <Label className="text-xs">What's Included in Package</Label>
-                  <div className="flex items-center gap-2 mt-1">
-                    <Input
-                      value={newInclude}
-                      onChange={(e) => setNewInclude(e.target.value)}
-                      placeholder="e.g. EIN Number, Operating Agreement..."
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && newInclude.trim()) {
-                          e.preventDefault();
-                          setForm({ ...form, includes: [...form.includes, newInclude.trim()] });
-                          setNewInclude("");
-                        }
-                      }}
-                      data-testid="input-include-item"
-                    />
-                    <Button type="button" size="sm" variant="secondary" onClick={() => {
-                      if (newInclude.trim()) {
-                        setForm({ ...form, includes: [...form.includes, newInclude.trim()] });
-                        setNewInclude("");
-                      }
-                    }} data-testid="button-add-include">
-                      <Plus className="h-4 w-4" />
-                    </Button>
-                  </div>
-                  {form.includes.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {form.includes.map((inc, i) => (
-                        <span key={i} className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded-md bg-accent">
-                          {inc}
-                          <button onClick={() => setForm({ ...form, includes: form.includes.filter((_, idx) => idx !== i) })} className="text-muted-foreground hover:text-foreground">x</button>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <Button className="w-full" onClick={() => createMutation.mutate()} disabled={!form.name || createMutation.isPending}>
-                  {createMutation.isPending ? "Saving..." : "Save Service"}
-                </Button>
-              </div>
+              <ServiceFormFields />
             </DialogContent>
           </Dialog>
         </div>
       </div>
+
+      <Dialog open={editOpen} onOpenChange={(open) => { setEditOpen(open); if (!open) { setEditingId(null); setForm({ ...emptyForm }); } }}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Edit Service</DialogTitle></DialogHeader>
+          <ServiceFormFields isEdit />
+        </DialogContent>
+      </Dialog>
 
       <Tabs defaultValue="services">
         <TabsList>
@@ -341,18 +432,66 @@ export default function Services() {
             </Select>
           </div>
 
+          {someSelected && (
+            <div className="flex items-center gap-3 p-3 rounded-lg bg-accent/50 border" data-testid="bulk-action-bar">
+              <CheckSquare className="h-4 w-4 text-primary" />
+              <span className="text-sm font-medium">{selectedIds.size} selected</span>
+              <div className="flex items-center gap-2 ml-auto">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSelectedIds(new Set())}
+                  data-testid="button-clear-selection"
+                >
+                  <X className="h-3 w-3 mr-1" />Clear
+                </Button>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => {
+                    if (confirm(`Delete ${selectedIds.size} selected services?`)) {
+                      bulkDeleteMutation.mutate(Array.from(selectedIds));
+                    }
+                  }}
+                  disabled={bulkDeleteMutation.isPending}
+                  data-testid="button-delete-selected"
+                >
+                  <Trash2 className="h-3 w-3 mr-1" />
+                  {bulkDeleteMutation.isPending ? "Deleting..." : `Delete ${selectedIds.size}`}
+                </Button>
+              </div>
+            </div>
+          )}
+
           {isLoading ? (
             <div className="space-y-3">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-20" />)}</div>
           ) : filtered.length === 0 ? (
             <Card><CardContent className="p-8 text-center text-muted-foreground">No services found</CardContent></Card>
           ) : (
             <div className="grid gap-3">
+              <div className="flex items-center gap-3 px-4 py-2">
+                <Checkbox
+                  checked={allFilteredSelected}
+                  onCheckedChange={toggleSelectAll}
+                  data-testid="checkbox-select-all"
+                />
+                <span className="text-xs text-muted-foreground">
+                  {allFilteredSelected ? `All ${filtered.length} shown selected` : `Select all ${filtered.length} shown`}
+                </span>
+              </div>
               {filtered.map((service) => {
                 const totalPkg = Number(service.state_fee) + Number(service.agent_fee) + Number(service.unique_address) + Number(service.vyke_number) + Number(service.service_charges);
+                const isSelected = selectedIds.has(service.id);
                 return (
-                  <Card key={service.id} className="hover-elevate">
+                  <Card key={service.id} className={`hover-elevate transition-colors ${isSelected ? "border-primary/50 bg-primary/5" : ""}`}>
                     <CardContent className="p-4">
-                      <div className="flex items-center justify-between gap-4 flex-wrap">
+                      <div className="flex items-start gap-3">
+                        <Checkbox
+                          checked={isSelected}
+                          onCheckedChange={() => toggleSelect(service.id)}
+                          className="mt-1"
+                          data-testid={`checkbox-service-${service.id}`}
+                        />
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <h3 className="font-semibold text-sm">{service.name}</h3>
@@ -378,9 +517,14 @@ export default function Services() {
                             </div>
                           )}
                         </div>
-                        <Button size="icon" variant="ghost" onClick={() => { if (confirm("Delete?")) deleteMutation.mutate(service.id); }}>
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <Button size="icon" variant="ghost" onClick={() => openEdit(service)} data-testid={`button-edit-service-${service.id}`}>
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                          <Button size="icon" variant="ghost" onClick={() => { if (confirm("Delete this service?")) deleteMutation.mutate(service.id); }} data-testid={`button-delete-service-${service.id}`}>
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
                       </div>
                     </CardContent>
                   </Card>

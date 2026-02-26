@@ -18,6 +18,7 @@ export interface IStorage {
   createService(data: InsertService): Promise<Service>;
   updateService(id: number, data: Partial<InsertService>): Promise<Service | null>;
   deleteService(id: number): Promise<void>;
+  bulkDeleteServices(ids: number[]): Promise<void>;
   bulkCreateServices(data: InsertService[]): Promise<Service[]>;
 
   getBundles(): Promise<BundlePackage[]>;
@@ -132,6 +133,11 @@ export class SupabaseStorage implements IStorage {
 
   async deleteService(id: number): Promise<void> {
     await supabase.from("services").delete().eq("id", id);
+  }
+
+  async bulkDeleteServices(ids: number[]): Promise<void> {
+    const { error } = await supabase.from("services").delete().in("id", ids);
+    if (error) throw error;
   }
 
   async bulkCreateServices(inputs: InsertService[]): Promise<Service[]> {

@@ -116,6 +116,15 @@ export async function registerRoutes(
     } catch (e) { res.status(400).json({ message: (e as Error).message }); }
   });
 
+  app.post("/api/services/bulk-delete", async (req, res) => {
+    try {
+      const { ids } = req.body;
+      if (!Array.isArray(ids) || ids.length === 0) return res.status(400).json({ message: "No IDs provided" });
+      await storage.bulkDeleteServices(ids);
+      res.json({ success: true, deleted: ids.length });
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
   app.get("/api/bundles", async (_req, res) => {
     try {
       const data = await storage.getBundles();

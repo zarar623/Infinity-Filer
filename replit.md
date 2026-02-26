@@ -7,7 +7,7 @@ Admin portal for Infinity Filer business (US LLC/C-Corp formation services). Bui
 - **Frontend**: React + TypeScript + Vite, Shadcn UI components, Wouter routing, TanStack React Query
 - **Backend**: Express.js server, Supabase JS client (no Drizzle ORM)
 - **Database**: Supabase PostgreSQL - tables auto-created via direct PG connection in `server/migrate.ts`
-- **Document Storage**: Dropbox integration (planned)
+- **Document Storage**: Dropbox API v2 integration with OAuth 2.0 (refresh token flow)
 - **Email**: Nodemailer with multi-SMTP support
 
 ## Key Files
@@ -16,20 +16,21 @@ Admin portal for Infinity Filer business (US LLC/C-Corp formation services). Bui
 - `server/migrate.ts` - Database migration (creates all tables via direct PG connection)
 - `server/storage.ts` - SupabaseStorage class implementing IStorage interface
 - `server/routes.ts` - All API endpoints
+- `server/dropbox.ts` - Dropbox OAuth, upload, download, delete operations
 - `client/src/App.tsx` - Root component with routing
 - `client/src/components/app-sidebar.tsx` - Navigation sidebar
 - `client/src/pages/` - All page components
 
 ## Database Tables (Supabase)
 - customers, services, bundle_packages, bundle_items
-- invoices, invoice_items (with includes JSONB), orders (with includes JSONB), order_notes, order_documents
-- reminders, smtp_accounts, email_logs, company_settings
+- invoices, invoice_items (with includes JSONB), orders (with includes JSONB), order_notes, order_documents (with document_name)
+- reminders, smtp_accounts, email_logs, company_settings (with dropbox_refresh_token)
 
 ## Features
 - Dashboard with stats cards and recent activity
 - Customer management (CRUD, search, referral tracking)
-- Order management with notes, document uploads, and "What's Included" display
-- Invoice creation with line items, discounts, "What's Included", PDF export
+- Order management with notes, document uploads to Dropbox, and "What's Included" display
+- Invoice creation with line items, discounts, "What's Included", professional PDF export
 - Service catalog with "What's Included" field (LLC/C-Corp formations for all 50 US states)
 - Bulk service upload via Excel (with "What's Included" column, pipe-separated)
 - Add Service dialog with tag-style "What's Included" builder
@@ -37,7 +38,15 @@ Admin portal for Infinity Filer business (US LLC/C-Corp formation services). Bui
 - Compliance reminders (annual reports, franchise tax, BOI)
 - Reports with Excel export
 - Multi-SMTP email system with bulk send
-- Company settings (bank details, company info)
+- Company settings (bank details, company info, Dropbox connection)
+
+## Dropbox Integration
+- OAuth 2.0 flow: Settings page > "Connect Dropbox" button > Dropbox authorization > callback stores refresh token
+- Files stored at: `/InfinityFiler/Orders/[Company Name - Order#]/[Document Name]`
+- Upload requires Dropbox to be connected (enforced on both frontend and backend)
+- Documents can be downloaded and deleted from order detail page
+- Refresh token stored in company_settings table, access tokens auto-refreshed
+- State parameter used for CSRF protection in OAuth flow
 
 ## Environment Variables
 - SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_DB_PASSWORD
@@ -58,3 +67,4 @@ Admin portal for Infinity Filer business (US LLC/C-Corp formation services). Bui
 - Default company: Infinity Filer, Meezan Bank, IBAN: PK45MEZN0000300108188443
 - Bulk upload template: "What's Included" column uses pipe (|) separator for multiple items
 - Package: `pg` installed for direct PostgreSQL connection during migration
+- Dropbox callback URL must be registered in Dropbox developer console (redirect URI)

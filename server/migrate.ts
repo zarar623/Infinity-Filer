@@ -190,8 +190,17 @@ export async function runMigrations() {
         account_number TEXT DEFAULT '',
         iban TEXT DEFAULT '',
         logo_url TEXT DEFAULT '',
+        dropbox_refresh_token TEXT DEFAULT NULL,
         updated_at TIMESTAMPTZ DEFAULT NOW()
       );
+    `);
+
+    await client.query(`
+      ALTER TABLE company_settings ADD COLUMN IF NOT EXISTS dropbox_refresh_token TEXT DEFAULT NULL;
+    `);
+
+    await client.query(`
+      ALTER TABLE order_documents ADD COLUMN IF NOT EXISTS document_name TEXT DEFAULT '';
     `);
 
     console.log("All tables created successfully");

@@ -175,6 +175,7 @@ export interface OrderDocument {
   id: number;
   order_id: number;
   file_name: string;
+  document_name: string;
   file_path: string;
   dropbox_path: string;
   uploaded_at: string;
@@ -246,6 +247,7 @@ export interface CompanySettings {
   account_number: string;
   iban: string;
   logo_url: string;
+  dropbox_refresh_token: string | null;
   updated_at: string;
 }
 

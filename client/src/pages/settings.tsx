@@ -4,15 +4,20 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Save, Building2, CreditCard } from "lucide-react";
+import { Save, Building2, CreditCard, Cloud, CloudOff, Link2, Unlink } from "lucide-react";
 import type { CompanySettings } from "@shared/schema";
 
 export default function GeneralSettings() {
   const { toast } = useToast();
   const { data: settings, isLoading } = useQuery<CompanySettings>({ queryKey: ["/api/settings"] });
+  const { data: dropboxStatus, refetch: refetchDropbox } = useQuery<{
+    connected: boolean;
+    account: { name: string; email: string } | null;
+  }>({ queryKey: ["/api/dropbox/status"] });
 
   const [form, setForm] = useState({
     company_name: "Infinity Filer",
@@ -44,6 +49,17 @@ export default function GeneralSettings() {
     }
   }, [settings]);
 
+  useEffect(() => {
+    const handler = (event: MessageEvent) => {
+      if (event.data === "dropbox-connected") {
+        refetchDropbox();
+        toast({ title: "Dropbox connected successfully!" });
+      }
+    };
+    window.addEventListener("message", handler);
+    return () => window.removeEventListener("message", handler);
+  }, [refetchDropbox, toast]);
+
   const updateMutation = useMutation({
     mutationFn: async () => {
       await apiRequest("PATCH", "/api/settings", form);
@@ -53,6 +69,27 @@ export default function GeneralSettings() {
       toast({ title: "Settings saved successfully" });
     },
     onError: (e) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+  });
+
+  const connectDropbox = async () => {
+    try {
+      const res = await fetch("/api/dropbox/auth-url");
+      const { url } = await res.json();
+      window.open(url, "dropbox-auth", "width=600,height=700");
+    } catch {
+      toast({ title: "Failed to start Dropbox authorization", variant: "destructive" });
+    }
+  };
+
+  const disconnectMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", "/api/dropbox/disconnect");
+    },
+    onSuccess: () => {
+      refetchDropbox();
+      toast({ title: "Dropbox disconnected" });
+    },
+    onError: (e) => toast({ title: "Error", description: (e as Error).message, variant: "destructive" }),
   });
 
   if (isLoading) return <div className="p-6 space-y-6"><h1 className="text-2xl font-bold">Settings</h1><Skeleton className="h-64" /></div>;
@@ -94,6 +131,63 @@ export default function GeneralSettings() {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-lg flex items-center gap-2">
+              {dropboxStatus?.connected ? <Cloud className="h-5 w-5 text-blue-500" /> : <CloudOff className="h-5 w-5" />}
+              Dropbox Storage
+            </CardTitle>
+            {dropboxStatus?.connected ? (
+              <Badge variant="default" className="bg-blue-500 hover:bg-blue-600">Connected</Badge>
+            ) : (
+              <Badge variant="secondary">Not Connected</Badge>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent>
+          {dropboxStatus?.connected ? (
+            <div className="space-y-4">
+              <div className="p-4 rounded-lg bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800">
+                <div className="flex items-center gap-3">
+                  <Cloud className="h-8 w-8 text-blue-500" />
+                  <div>
+                    <p className="text-sm font-semibold text-foreground">{dropboxStatus.account?.name || "Dropbox Account"}</p>
+                    <p className="text-xs text-muted-foreground">{dropboxStatus.account?.email || ""}</p>
+                    <p className="text-xs text-muted-foreground mt-1">Files stored in: /InfinityFiler/Orders/</p>
+                  </div>
+                </div>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => { if (confirm("Disconnect Dropbox? Existing uploaded files will remain in Dropbox.")) disconnectMutation.mutate(); }}
+                disabled={disconnectMutation.isPending}
+                data-testid="button-disconnect-dropbox"
+              >
+                <Unlink className="h-4 w-4 mr-2" />
+                {disconnectMutation.isPending ? "Disconnecting..." : "Disconnect Dropbox"}
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                Connect your Dropbox account to automatically store order documents in the cloud.
+                Files will be organized by company name and order number.
+              </p>
+              <div className="p-4 rounded-lg bg-accent/30 border text-sm text-muted-foreground space-y-1">
+                <p>Documents will be stored as:</p>
+                <p className="font-mono text-xs text-foreground">/InfinityFiler/Orders/[Company Name - Order#]/[Document Name]</p>
+              </div>
+              <Button onClick={connectDropbox} data-testid="button-connect-dropbox">
+                <Link2 className="h-4 w-4 mr-2" />
+                Connect Dropbox
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader><CardTitle className="text-lg">Preview</CardTitle></CardHeader>

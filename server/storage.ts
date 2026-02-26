@@ -38,6 +38,7 @@ export interface IStorage {
   createOrderNote(data: Partial<OrderNote>): Promise<OrderNote>;
   getOrderDocuments(orderId: number): Promise<OrderDocument[]>;
   createOrderDocument(data: Partial<OrderDocument>): Promise<OrderDocument>;
+  deleteOrderDocument(id: number): Promise<void>;
 
   getReminders(): Promise<Reminder[]>;
   createReminder(data: Partial<Reminder>): Promise<Reminder>;
@@ -261,6 +262,11 @@ export class SupabaseStorage implements IStorage {
     const { data, error } = await supabase.from("order_documents").insert(input).select().single();
     if (error) throw error;
     return data;
+  }
+
+  async deleteOrderDocument(id: number): Promise<void> {
+    const { error } = await supabase.from("order_documents").delete().eq("id", id);
+    if (error) throw error;
   }
 
   async getReminders(): Promise<Reminder[]> {

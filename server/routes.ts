@@ -5,6 +5,12 @@ import { insertCustomerSchema, insertServiceSchema, insertInvoiceSchema, insertS
 import { initializeDatabase } from "./supabase";
 import multer from "multer";
 import nodemailer from "nodemailer";
+import {
+  getDropboxAuthUrl, exchangeCodeForToken, isDropboxConnected,
+  getDropboxAccountInfo, uploadToDropbox, downloadFromDropbox,
+  deleteFromDropbox, disconnectDropbox
+} from "./dropbox";
+import path from "path";
 
 const upload = multer({ storage: multer.memoryStorage() });
 
@@ -221,14 +227,66 @@ export async function registerRoutes(
 
   app.post("/api/orders/:id/documents", upload.single("file"), async (req, res) => {
     try {
+      if (!req.file) return res.status(400).json({ message: "No file provided" });
+
+      const connected = await isDropboxConnected();
+      if (!connected) {
+        return res.status(400).json({ message: "Dropbox is not connected. Please connect Dropbox in Settings before uploading documents." });
+      }
+
+      const orderId = Number(req.params.id);
+      const documentName = req.body.document_name || req.file.originalname;
+      const originalName = req.file.originalname;
+      const ext = path.extname(originalName);
+      const sanitizedName = documentName.replace(/[^a-zA-Z0-9_\-\s.]/g, "").trim();
+      const dropboxFileName = sanitizedName.endsWith(ext) ? sanitizedName : `${sanitizedName}${ext}`;
+
+      const order = await storage.getOrder(orderId);
+      const folderName = order
+        ? `${order.company_name || "Unknown"} - ${order.order_number}`.replace(/[^a-zA-Z0-9_\-\s]/g, "")
+        : `Order-${orderId}`;
+      const dropboxPath = `/InfinityFiler/Orders/${folderName}/${dropboxFileName}`;
+
+      const result = await uploadToDropbox(req.file.buffer, dropboxPath);
+
       const doc = await storage.createOrderDocument({
-        order_id: Number(req.params.id),
-        file_name: req.file?.originalname || "document",
-        file_path: "",
-        dropbox_path: "",
+        order_id: orderId,
+        file_name: originalName,
+        document_name: sanitizedName,
+        file_path: result.path,
+        dropbox_path: result.path,
       });
       res.json(doc);
     } catch (e) { res.status(400).json({ message: (e as Error).message }); }
+  });
+
+  app.get("/api/orders/:orderId/documents/:docId/download", async (req, res) => {
+    try {
+      const docs = await storage.getOrderDocuments(Number(req.params.orderId));
+      const doc = docs.find(d => d.id === Number(req.params.docId));
+      if (!doc) return res.status(404).json({ message: "Document not found" });
+      if (!doc.dropbox_path) return res.status(404).json({ message: "File not stored in Dropbox" });
+
+      const { buffer, name } = await downloadFromDropbox(doc.dropbox_path);
+      res.setHeader("Content-Disposition", `attachment; filename="${doc.document_name || name}"`);
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.send(buffer);
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
+  app.delete("/api/orders/:orderId/documents/:docId", async (req, res) => {
+    try {
+      const docs = await storage.getOrderDocuments(Number(req.params.orderId));
+      const doc = docs.find(d => d.id === Number(req.params.docId));
+      if (!doc) return res.status(404).json({ message: "Document not found" });
+
+      if (doc.dropbox_path) {
+        try { await deleteFromDropbox(doc.dropbox_path); } catch {}
+      }
+
+      await storage.deleteOrderDocument(doc.id);
+      res.json({ success: true });
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
   });
 
   app.get("/api/reminders", async (_req, res) => {
@@ -346,6 +404,58 @@ export async function registerRoutes(
         storage.getServices(),
       ]);
       res.json({ customers, orders, invoices, services });
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
+  app.get("/api/dropbox/status", async (_req, res) => {
+    try {
+      const connected = await isDropboxConnected();
+      let account = null;
+      if (connected) {
+        account = await getDropboxAccountInfo();
+      }
+      res.json({ connected, account });
+    } catch (e) { res.json({ connected: false, account: null }); }
+  });
+
+  let dropboxOAuthState = "";
+
+  app.get("/api/dropbox/auth-url", async (req, res) => {
+    try {
+      const host = req.headers.host || "localhost:5000";
+      const protocol = req.headers["x-forwarded-proto"] || "http";
+      const redirectUri = `${protocol}://${host}/api/dropbox/callback`;
+      dropboxOAuthState = Math.random().toString(36).substring(2) + Date.now().toString(36);
+      const url = getDropboxAuthUrl(redirectUri, dropboxOAuthState);
+      res.json({ url, redirectUri });
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
+  app.get("/api/dropbox/callback", async (req, res) => {
+    try {
+      const code = req.query.code as string;
+      const state = req.query.state as string;
+      if (!code) return res.status(400).send("Missing authorization code");
+      if (!state || state !== dropboxOAuthState) return res.status(400).send("Invalid OAuth state. Please try again.");
+      dropboxOAuthState = "";
+
+      const host = req.headers.host || "localhost:5000";
+      const protocol = req.headers["x-forwarded-proto"] || "http";
+      const redirectUri = `${protocol}://${host}/api/dropbox/callback`;
+      const origin = `${protocol}://${host}`;
+
+      await exchangeCodeForToken(code, redirectUri);
+
+      res.send(`<html><body><script>window.opener ? window.opener.postMessage("dropbox-connected","${origin}") : null; window.close(); setTimeout(function(){ window.location.href = "/settings"; }, 500);</script><p>Dropbox connected successfully! You can close this window.</p></body></html>`);
+    } catch (e) {
+      res.status(500).send(`<html><body><p>Error connecting Dropbox: ${(e as Error).message}</p><a href="/settings">Back to Settings</a></body></html>`);
+    }
+  });
+
+  app.post("/api/dropbox/disconnect", async (_req, res) => {
+    try {
+      await disconnectDropbox();
+      res.json({ success: true });
     } catch (e) { res.status(500).json({ message: (e as Error).message }); }
   });
 

@@ -1,6 +1,6 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRoute, Link } from "wouter";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -10,6 +10,21 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { ArrowLeft, Download } from "lucide-react";
 import type { Invoice, InvoiceItem, CompanySettings } from "@shared/schema";
 import logoPath from "@assets/logo_1772131777440.png";
+
+function esc(str: string | null | undefined): string {
+  if (!str) return "";
+  return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function getStatusStyle(status: string) {
+  switch (status) {
+    case "paid": return { bg: "#dcfce7", color: "#166534", label: "PAID" };
+    case "pending": return { bg: "#fef3c7", color: "#92400e", label: "PENDING" };
+    case "overdue": return { bg: "#fee2e2", color: "#991b1b", label: "OVERDUE" };
+    case "cancelled": return { bg: "#f3f4f6", color: "#6b7280", label: "CANCELLED" };
+    default: return { bg: "#f3f4f6", color: "#6b7280", label: status.toUpperCase() };
+  }
+}
 
 export default function InvoiceDetail() {
   const [, params] = useRoute("/invoices/:id");
@@ -32,45 +47,221 @@ export default function InvoiceDetail() {
     },
   });
 
-  const exportPDF = () => {
-    const printContent = document.getElementById("invoice-print");
-    if (!printContent) return;
+  const exportPDF = async () => {
+    if (!invoice) return;
+
+    const logoImg = document.querySelector("#invoice-logo-src") as HTMLImageElement | null;
+    let logoDataUrl = "";
+    if (logoImg) {
+      try {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          if (logoImg.complete && logoImg.naturalWidth > 0) { resolve(logoImg); return; }
+          const fresh = new Image();
+          fresh.crossOrigin = "anonymous";
+          fresh.onload = () => resolve(fresh);
+          fresh.onerror = reject;
+          fresh.src = logoImg.src;
+        });
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img, 0, 0);
+          logoDataUrl = canvas.toDataURL("image/png");
+        }
+      } catch (_) {}
+    }
+
+    const ss = getStatusStyle(invoice.status);
+    const companyName = esc(settings?.company_name || "Infinity Filer");
+    const companyAddr = esc(settings?.address);
+    const companyPhone = esc(settings?.phone);
+    const companyEmail = esc(settings?.support_email);
+
+    const itemRows = items.map(item => {
+      const includesHtml = item.includes && item.includes.length > 0
+        ? `<tr><td colspan="5" style="padding:0 12px 10px 12px;border:none;">
+             <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;padding:8px 12px;font-size:11px;color:#166534;">
+               <strong>What's Included:</strong> ${item.includes.map(i => esc(i)).join(" &bull; ")}
+             </div>
+           </td></tr>`
+        : "";
+      return `
+        <tr>
+          <td style="padding:12px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#1f2937;">${esc(item.description)}</td>
+          <td style="padding:12px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#6b7280;text-align:center;">${esc(item.state) || "-"}</td>
+          <td style="padding:12px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#1f2937;text-align:center;">${item.quantity}</td>
+          <td style="padding:12px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#1f2937;text-align:right;">$${Number(item.unit_price).toFixed(2)}</td>
+          <td style="padding:12px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#1f2937;text-align:right;font-weight:600;">$${Number(item.total).toFixed(2)}</td>
+        </tr>
+        ${includesHtml}
+      `;
+    }).join("");
+
+    const hasDiscount = Number(invoice.discount_amount) > 0;
+    const discountLabel = Number(invoice.discount_percentage) > 0
+      ? `Discount (${invoice.discount_percentage}%)`
+      : "Discount";
+
+    const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Invoice ${esc(invoice.invoice_number)} - ${companyName}</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #1f2937; background: #fff; }
+    .page { max-width: 800px; margin: 0 auto; padding: 48px 40px; }
+
+    .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 40px; padding-bottom: 24px; border-bottom: 3px solid #1e3a5f; }
+    .company-block { display: flex; align-items: center; gap: 14px; }
+    .company-logo { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; border: 2px solid #e5e7eb; }
+    .company-name { font-size: 22px; font-weight: 700; color: #1e3a5f; margin-bottom: 2px; }
+    .company-detail { font-size: 11px; color: #6b7280; line-height: 1.6; }
+
+    .invoice-title-block { text-align: right; }
+    .invoice-title { font-size: 32px; font-weight: 800; color: #1e3a5f; letter-spacing: 2px; margin-bottom: 6px; }
+    .invoice-num { font-size: 14px; color: #374151; font-weight: 600; }
+    .invoice-order { font-size: 11px; color: #9ca3af; margin-top: 2px; }
+    .status-badge { display: inline-block; padding: 5px 16px; border-radius: 20px; font-size: 11px; font-weight: 700; letter-spacing: 1px; margin-top: 10px; }
+
+    .meta-grid { display: flex; justify-content: space-between; margin-bottom: 32px; }
+    .meta-col { flex: 1; }
+    .meta-col.right { text-align: right; }
+    .meta-label { font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; color: #9ca3af; font-weight: 600; margin-bottom: 6px; }
+    .meta-value { font-size: 14px; color: #1f2937; font-weight: 600; }
+    .meta-sub { font-size: 12px; color: #6b7280; line-height: 1.5; }
+
+    .date-row { font-size: 12px; color: #6b7280; margin-bottom: 3px; }
+    .date-label { color: #9ca3af; font-weight: 600; }
+
+    table { width: 100%; border-collapse: collapse; margin-bottom: 24px; }
+    thead tr { background: #1e3a5f; }
+    thead th { padding: 12px; font-size: 11px; font-weight: 600; color: #ffffff; text-transform: uppercase; letter-spacing: 0.8px; }
+    thead th:first-child { text-align: left; border-radius: 6px 0 0 0; }
+    thead th:last-child { border-radius: 0 6px 0 0; }
+
+    .totals-section { display: flex; justify-content: flex-end; margin-bottom: 32px; }
+    .totals-box { width: 280px; }
+    .total-row { display: flex; justify-content: space-between; padding: 8px 0; font-size: 13px; color: #374151; }
+    .total-row.discount { color: #16a34a; }
+    .total-row.grand { border-top: 2px solid #1e3a5f; margin-top: 8px; padding-top: 12px; font-size: 18px; font-weight: 800; color: #1e3a5f; }
+    .discount-note { font-size: 11px; color: #16a34a; font-style: italic; text-align: right; margin-top: -4px; margin-bottom: 4px; }
+
+    .payment-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin-bottom: 24px; }
+    .payment-title { font-size: 13px; font-weight: 700; color: #1e3a5f; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .payment-row { font-size: 12px; color: #475569; line-height: 1.8; }
+    .payment-label { font-weight: 600; color: #64748b; display: inline-block; width: 130px; }
+
+    .notes-box { background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 16px; margin-bottom: 24px; }
+    .notes-title { font-size: 12px; font-weight: 700; color: #92400e; margin-bottom: 6px; }
+    .notes-text { font-size: 12px; color: #78716c; line-height: 1.5; }
+
+    .footer { text-align: center; padding-top: 24px; border-top: 1px solid #e5e7eb; }
+    .footer-thanks { font-size: 16px; font-weight: 700; color: #1e3a5f; margin-bottom: 6px; }
+    .footer-info { font-size: 11px; color: #9ca3af; }
+
+    @media print {
+      body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .page { padding: 24px 32px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="header">
+      <div class="company-block">
+        ${logoDataUrl ? `<img src="${logoDataUrl}" class="company-logo" />` : ""}
+        <div>
+          <div class="company-name">${companyName}</div>
+          <div class="company-detail">${companyAddr}</div>
+          <div class="company-detail">${companyPhone}${companyEmail ? ` | ${companyEmail}` : ""}</div>
+        </div>
+      </div>
+      <div class="invoice-title-block">
+        <div class="invoice-title">INVOICE</div>
+        <div class="invoice-num">${esc(invoice.invoice_number)}</div>
+        <div class="invoice-order">Order: ${esc(invoice.order_number)}</div>
+        <div class="status-badge" style="background:${ss.bg};color:${ss.color};">${ss.label}</div>
+      </div>
+    </div>
+
+    <div class="meta-grid">
+      <div class="meta-col">
+        <div class="meta-label">Bill To</div>
+        <div class="meta-value">${esc(invoice.company_name)}</div>
+        <div class="meta-sub">${esc(invoice.customer_name)}</div>
+        <div class="meta-sub">${esc(invoice.customer_email)}</div>
+        <div class="meta-sub">${esc(invoice.customer_phone)}</div>
+      </div>
+      <div class="meta-col right">
+        <div class="date-row"><span class="date-label">Invoice Date:</span> ${new Date(invoice.created_at).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}</div>
+        ${invoice.due_date ? `<div class="date-row"><span class="date-label">Due Date:</span> ${invoice.due_date}</div>` : ""}
+        <div class="date-row" style="margin-top:8px;"><span class="date-label">Status:</span> <span style="background:${ss.bg};color:${ss.color};padding:2px 10px;border-radius:10px;font-size:11px;font-weight:700;">${ss.label}</span></div>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th style="text-align:left;">Description</th>
+          <th style="text-align:center;">State</th>
+          <th style="text-align:center;">Qty</th>
+          <th style="text-align:right;">Unit Price</th>
+          <th style="text-align:right;">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${itemRows}
+      </tbody>
+    </table>
+
+    <div class="totals-section">
+      <div class="totals-box">
+        <div class="total-row"><span>Subtotal</span><span>$${Number(invoice.subtotal).toFixed(2)}</span></div>
+        ${hasDiscount ? `<div class="total-row discount"><span>${discountLabel}</span><span>-$${Number(invoice.discount_amount).toFixed(2)}</span></div>` : ""}
+        ${invoice.discount_note ? `<div class="discount-note">${esc(invoice.discount_note)}</div>` : ""}
+        <div class="total-row grand"><span>Total Due</span><span>$${Number(invoice.total).toFixed(2)}</span></div>
+      </div>
+    </div>
+
+    ${settings ? `
+    <div class="payment-box">
+      <div class="payment-title">Payment Information</div>
+      <div class="payment-row"><span class="payment-label">Bank Name:</span> ${esc(settings.bank_name)}</div>
+      <div class="payment-row"><span class="payment-label">Account Holder:</span> ${esc(settings.account_holder)}</div>
+      <div class="payment-row"><span class="payment-label">Account Number:</span> ${esc(settings.account_number)}</div>
+      <div class="payment-row"><span class="payment-label">IBAN:</span> ${esc(settings.iban)}</div>
+    </div>
+    ` : ""}
+
+    ${invoice.notes ? `
+    <div class="notes-box">
+      <div class="notes-title">Notes</div>
+      <div class="notes-text">${esc(invoice.notes)}</div>
+    </div>
+    ` : ""}
+
+    <div class="footer">
+      <div class="footer-thanks">Thank you for your business!</div>
+      <div class="footer-info">${companyName} | ${companyEmail} | ${companyPhone}</div>
+    </div>
+  </div>
+</body>
+</html>`;
+
     const w = window.open("", "_blank");
     if (!w) return;
-    w.document.write(`<!DOCTYPE html><html><head><title>Invoice ${invoice?.invoice_number}</title>
-      <style>
-        body { font-family: Arial, sans-serif; padding: 40px; color: #333; max-width: 800px; margin: 0 auto; }
-        .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 30px; }
-        .logo { height: 60px; }
-        .invoice-title { font-size: 28px; font-weight: bold; color: #1a1a1a; }
-        .details-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 30px; }
-        .section { margin-bottom: 10px; }
-        .section-title { font-size: 11px; color: #888; text-transform: uppercase; margin-bottom: 4px; }
-        .section-value { font-size: 14px; }
-        table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
-        th { background: #f5f5f5; padding: 10px; text-align: left; font-size: 12px; border-bottom: 2px solid #ddd; }
-        td { padding: 10px; border-bottom: 1px solid #eee; font-size: 13px; }
-        .totals { text-align: right; margin-top: 20px; }
-        .total-row { display: flex; justify-content: flex-end; gap: 40px; padding: 5px 0; }
-        .grand-total { font-size: 18px; font-weight: bold; border-top: 2px solid #333; padding-top: 10px; margin-top: 10px; }
-        .discount { color: #16a34a; }
-        .payment-note { margin-top: 30px; padding: 15px; background: #f8f8f8; border-radius: 6px; }
-        .payment-note h4 { margin: 0 0 8px 0; font-size: 13px; }
-        .payment-note p { margin: 2px 0; font-size: 12px; color: #555; }
-        .footer { margin-top: 40px; text-align: center; font-size: 11px; color: #999; }
-        .status { display: inline-block; padding: 3px 10px; border-radius: 4px; font-size: 11px; font-weight: 600; }
-        .status-paid { background: #dcfce7; color: #166534; }
-        .status-pending { background: #fef3c7; color: #92400e; }
-        @media print { body { padding: 20px; } }
-      </style></head><body>${printContent.innerHTML}</body></html>`);
+    w.document.write(html);
     w.document.close();
-    w.print();
+    w.onload = () => w.print();
   };
 
   if (isLoading) return <div className="p-6"><Skeleton className="h-64" /></div>;
   if (!invoice) return <div className="p-6">Invoice not found</div>;
 
-  const statusClass = invoice.status === "paid" ? "status-paid" : "status-pending";
+  const ss = getStatusStyle(invoice.status);
 
   return (
     <div className="p-6 space-y-6">
@@ -94,116 +285,124 @@ export default function InvoiceDetail() {
         </div>
       </div>
 
-      <div id="invoice-print">
-        <Card>
-          <CardContent className="p-6 space-y-6">
-            <div className="flex items-start justify-between gap-4 flex-wrap">
-              <div className="flex items-center gap-3">
-                <img src={logoPath} alt="Infinity Filer" className="h-12 w-12 rounded-full" />
-                <div>
-                  <h2 className="text-xl font-bold">{settings?.company_name || "Infinity Filer"}</h2>
-                  <p className="text-xs text-muted-foreground">{settings?.address}</p>
-                  <p className="text-xs text-muted-foreground">{settings?.phone} | {settings?.support_email}</p>
-                </div>
-              </div>
-              <div className="text-right">
-                <h2 className="text-2xl font-bold">INVOICE</h2>
-                <p className="text-sm text-muted-foreground">{invoice.invoice_number}</p>
-                <p className="text-xs text-muted-foreground">Order: {invoice.order_number}</p>
-                <span className={`status ${statusClass}`}>{invoice.status.toUpperCase()}</span>
-              </div>
-            </div>
+      <img
+        id="invoice-logo-src"
+        src={logoPath}
+        alt=""
+        crossOrigin="anonymous"
+        className="hidden"
+      />
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <Card>
+        <CardContent className="p-6 space-y-6">
+          <div className="flex items-start justify-between gap-4 flex-wrap">
+            <div className="flex items-center gap-3">
+              <img src={logoPath} alt="Infinity Filer" className="h-14 w-14 rounded-full border-2 border-muted" />
               <div>
-                <p className="text-xs text-muted-foreground uppercase mb-1">Bill To</p>
-                <p className="font-semibold">{invoice.company_name}</p>
-                <p className="text-sm">{invoice.customer_name}</p>
-                <p className="text-sm text-muted-foreground">{invoice.customer_email}</p>
-                <p className="text-sm text-muted-foreground">{invoice.customer_phone}</p>
-              </div>
-              <div className="text-right">
-                <div className="space-y-1">
-                  <p className="text-xs text-muted-foreground">Date: {new Date(invoice.created_at).toLocaleDateString()}</p>
-                  {invoice.due_date && <p className="text-xs text-muted-foreground">Due: {invoice.due_date}</p>}
-                </div>
+                <h2 className="text-xl font-bold text-primary">{settings?.company_name || "Infinity Filer"}</h2>
+                <p className="text-xs text-muted-foreground">{settings?.address}</p>
+                <p className="text-xs text-muted-foreground">{settings?.phone} | {settings?.support_email}</p>
               </div>
             </div>
+            <div className="text-right">
+              <h2 className="text-3xl font-extrabold tracking-wider text-primary">INVOICE</h2>
+              <p className="text-sm font-semibold text-foreground mt-1">{invoice.invoice_number}</p>
+              <p className="text-xs text-muted-foreground">Order: {invoice.order_number}</p>
+              <span
+                className="inline-block mt-2 px-4 py-1 rounded-full text-xs font-bold"
+                style={{ backgroundColor: ss.bg, color: ss.color }}
+                data-testid="badge-invoice-status"
+              >
+                {ss.label}
+              </span>
+            </div>
+          </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b-2">
-                    <th className="text-left p-2 text-xs text-muted-foreground">Description</th>
-                    <th className="text-left p-2 text-xs text-muted-foreground">State</th>
-                    <th className="text-right p-2 text-xs text-muted-foreground">Qty</th>
-                    <th className="text-right p-2 text-xs text-muted-foreground">Unit Price</th>
-                    <th className="text-right p-2 text-xs text-muted-foreground">Total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((item) => (
-                    <>
-                      <tr key={item.id} className="border-b">
-                        <td className="p-2">{item.description}</td>
-                        <td className="p-2">{item.state}</td>
-                        <td className="p-2 text-right">{item.quantity}</td>
-                        <td className="p-2 text-right">${Number(item.unit_price).toFixed(2)}</td>
-                        <td className="p-2 text-right">${Number(item.total).toFixed(2)}</td>
-                      </tr>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+            <div>
+              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold mb-1">Bill To</p>
+              <p className="font-semibold text-foreground">{invoice.company_name}</p>
+              <p className="text-sm text-foreground">{invoice.customer_name}</p>
+              <p className="text-sm text-muted-foreground">{invoice.customer_email}</p>
+              <p className="text-sm text-muted-foreground">{invoice.customer_phone}</p>
+            </div>
+            <div className="text-right space-y-1">
+              <p className="text-sm text-muted-foreground"><span className="font-semibold text-foreground">Invoice Date:</span> {new Date(invoice.created_at).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}</p>
+              {invoice.due_date && <p className="text-sm text-muted-foreground"><span className="font-semibold text-foreground">Due Date:</span> {invoice.due_date}</p>}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-primary text-primary-foreground">
+                  <th className="text-left p-3 text-xs font-semibold uppercase tracking-wider rounded-tl-md">Description</th>
+                  <th className="text-center p-3 text-xs font-semibold uppercase tracking-wider">State</th>
+                  <th className="text-center p-3 text-xs font-semibold uppercase tracking-wider">Qty</th>
+                  <th className="text-right p-3 text-xs font-semibold uppercase tracking-wider">Unit Price</th>
+                  <th className="text-right p-3 text-xs font-semibold uppercase tracking-wider rounded-tr-md">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((item) => (
+                  <tr key={item.id} className="border-b">
+                    <td className="p-3">
+                      <span>{item.description}</span>
                       {item.includes && item.includes.length > 0 && (
-                        <tr key={`${item.id}-inc`}>
-                          <td colSpan={5} className="px-2 pb-2">
-                            <div className="p-2 rounded bg-accent/30 text-xs">
-                              <span className="font-medium text-muted-foreground">What's Included: </span>
-                              {item.includes.join(" | ")}
-                            </div>
-                          </td>
-                        </tr>
+                        <div className="mt-1.5 p-2 rounded-md bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 text-xs text-green-800 dark:text-green-300">
+                          <span className="font-semibold">Includes:</span> {item.includes.join(" | ")}
+                        </div>
                       )}
-                    </>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                    </td>
+                    <td className="p-3 text-center text-muted-foreground">{item.state || "-"}</td>
+                    <td className="p-3 text-center">{item.quantity}</td>
+                    <td className="p-3 text-right">${Number(item.unit_price).toFixed(2)}</td>
+                    <td className="p-3 text-right font-semibold">${Number(item.total).toFixed(2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
-            <div className="flex justify-end">
-              <div className="w-64 space-y-2">
-                <div className="flex justify-between text-sm"><span>Subtotal</span><span>${Number(invoice.subtotal).toFixed(2)}</span></div>
-                {Number(invoice.discount_amount) > 0 && (
-                  <div className="flex justify-between text-sm text-green-600">
-                    <span>Discount {Number(invoice.discount_percentage) > 0 ? `(${invoice.discount_percentage}%)` : ""}</span>
-                    <span>-${Number(invoice.discount_amount).toFixed(2)}</span>
-                  </div>
-                )}
-                {invoice.discount_note && <p className="text-xs text-green-600 italic">{invoice.discount_note}</p>}
-                <div className="flex justify-between text-lg font-bold border-t pt-2"><span>Total</span><span>${Number(invoice.total).toFixed(2)}</span></div>
+          <div className="flex justify-end">
+            <div className="w-72 space-y-2">
+              <div className="flex justify-between text-sm"><span className="text-muted-foreground">Subtotal</span><span>${Number(invoice.subtotal).toFixed(2)}</span></div>
+              {Number(invoice.discount_amount) > 0 && (
+                <div className="flex justify-between text-sm text-green-600">
+                  <span>Discount {Number(invoice.discount_percentage) > 0 ? `(${invoice.discount_percentage}%)` : ""}</span>
+                  <span>-${Number(invoice.discount_amount).toFixed(2)}</span>
+                </div>
+              )}
+              {invoice.discount_note && <p className="text-xs text-green-600 italic text-right">{invoice.discount_note}</p>}
+              <div className="flex justify-between text-xl font-extrabold border-t-2 border-primary pt-3 mt-2"><span>Total Due</span><span>${Number(invoice.total).toFixed(2)}</span></div>
+            </div>
+          </div>
+
+          {settings && (
+            <div className="p-5 rounded-lg bg-accent/40 border space-y-1">
+              <h4 className="text-sm font-bold uppercase tracking-wide text-primary">Payment Information</h4>
+              <div className="grid grid-cols-[130px_1fr] gap-y-1 text-sm mt-2">
+                <span className="text-muted-foreground font-medium">Bank Name:</span><span>{settings.bank_name}</span>
+                <span className="text-muted-foreground font-medium">Account Holder:</span><span>{settings.account_holder}</span>
+                <span className="text-muted-foreground font-medium">Account Number:</span><span>{settings.account_number}</span>
+                <span className="text-muted-foreground font-medium">IBAN:</span><span>{settings.iban}</span>
               </div>
             </div>
+          )}
 
-            {settings && (
-              <div className="p-4 rounded-md bg-accent/30 space-y-1">
-                <h4 className="text-sm font-semibold">Payment Method</h4>
-                <p className="text-xs text-muted-foreground">Bank: {settings.bank_name}</p>
-                <p className="text-xs text-muted-foreground">Account Holder: {settings.account_holder}</p>
-                <p className="text-xs text-muted-foreground">Account Number: {settings.account_number}</p>
-                <p className="text-xs text-muted-foreground">IBAN: {settings.iban}</p>
-              </div>
-            )}
-
-            {invoice.notes && (
-              <div className="p-3 rounded-md bg-accent/20">
-                <p className="text-xs text-muted-foreground">Notes: {invoice.notes}</p>
-              </div>
-            )}
-
-            <div className="text-center text-xs text-muted-foreground border-t pt-4">
-              <p>Thank you for your business!</p>
-              <p>{settings?.company_name || "Infinity Filer"} | {settings?.support_email} | {settings?.phone}</p>
+          {invoice.notes && (
+            <div className="p-4 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
+              <h4 className="text-xs font-bold text-amber-800 dark:text-amber-300 mb-1">Notes</h4>
+              <p className="text-sm text-amber-700 dark:text-amber-400">{invoice.notes}</p>
             </div>
-          </CardContent>
-        </Card>
-      </div>
+          )}
+
+          <div className="text-center border-t pt-5">
+            <p className="text-base font-bold text-primary">Thank you for your business!</p>
+            <p className="text-xs text-muted-foreground mt-1">{settings?.company_name || "Infinity Filer"} | {settings?.support_email} | {settings?.phone}</p>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

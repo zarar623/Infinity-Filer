@@ -127,6 +127,12 @@ export default function OrderDetail() {
             <div><p className="text-xs text-muted-foreground">Customer</p><p className="text-sm">{order.customer_name}</p></div>
             <div><p className="text-xs text-muted-foreground">Service</p><p className="text-sm">{order.service_type}</p></div>
             {order.state && <div><p className="text-xs text-muted-foreground">State</p><p className="text-sm">{order.state}</p></div>}
+            {order.referral_name && (
+              <div>
+                <p className="text-xs text-muted-foreground">Referred By</p>
+                <Badge variant="secondary" data-testid="badge-order-referral">{order.referral_name}</Badge>
+              </div>
+            )}
             <div><p className="text-xs text-muted-foreground">Invoice</p>
               <Link href={`/invoices/${order.invoice_id}`}>
                 <span className="text-sm text-primary cursor-pointer">{order.invoice_number}</span>

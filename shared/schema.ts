@@ -160,6 +160,7 @@ export interface Order {
   status: string;
   formation_date: string;
   includes: string[];
+  referral_name: string;
   created_at: string;
 }
 

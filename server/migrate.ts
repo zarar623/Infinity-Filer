@@ -117,8 +117,11 @@ export async function runMigrations() {
         status TEXT DEFAULT 'pending',
         formation_date TEXT DEFAULT '',
         includes JSONB DEFAULT '[]',
+        referral_name TEXT DEFAULT '',
         created_at TIMESTAMPTZ DEFAULT NOW()
       );
+
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS referral_name TEXT DEFAULT '';
 
       CREATE TABLE IF NOT EXISTS order_notes (
         id SERIAL PRIMARY KEY,

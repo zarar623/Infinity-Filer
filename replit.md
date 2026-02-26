@@ -23,13 +23,13 @@ Admin portal for Infinity Filer business (US LLC/C-Corp formation services). Bui
 
 ## Database Tables (Supabase)
 - customers, services, bundle_packages, bundle_items
-- invoices, invoice_items (with includes JSONB), orders (with includes JSONB), order_notes, order_documents (with document_name)
+- invoices, invoice_items (with includes JSONB), orders (with includes JSONB, referral_name), order_notes, order_documents (with document_name)
 - reminders, smtp_accounts, email_logs, company_settings (with dropbox_refresh_token)
 
 ## Features
 - Dashboard with stats cards and recent activity
 - Customer management (CRUD, search, referral tracking)
-- Order management with notes, document uploads to Dropbox, and "What's Included" display
+- Order management with notes, document uploads to Dropbox, "What's Included" display, and referral tracking
 - Invoice creation with line items, discounts, "What's Included", professional PDF export
 - Service catalog with "What's Included" field (LLC/C-Corp formations for all 50 US states)
 - Bulk service upload via Excel (with "What's Included" column, pipe-separated)
@@ -62,7 +62,7 @@ Admin portal for Infinity Filer business (US LLC/C-Corp formation services). Bui
 ## Notes
 - Invoice numbers auto-generated: INV-YYMM-XXXX
 - Order numbers auto-generated: ORD-YYMM-XXXX
-- Creating an invoice automatically creates an associated order with "includes" carried over
+- Creating an invoice automatically creates an associated order with "includes" and referral_name (from customer.referred_by) carried over
 - Query keys use full URL strings for the default fetcher (queryKey[0] = fetch URL)
 - Default company: Infinity Filer, Meezan Bank, IBAN: PK45MEZN0000300108188443
 - Bulk upload template: "What's Included" column uses pipe (|) separator for multiple items

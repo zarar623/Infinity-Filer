@@ -16,11 +16,13 @@ export default function Orders() {
   const { data: orders = [], isLoading } = useQuery<Order[]>({ queryKey: ["/api/orders"] });
 
   const filtered = orders.filter(o => {
-    const matchesSearch = o.order_number.toLowerCase().includes(search.toLowerCase()) ||
-      o.customer_name.toLowerCase().includes(search.toLowerCase()) ||
-      o.company_name.toLowerCase().includes(search.toLowerCase()) ||
-      o.service_type.toLowerCase().includes(search.toLowerCase()) ||
-      o.state.toLowerCase().includes(search.toLowerCase());
+    const s = search.toLowerCase();
+    const matchesSearch = o.order_number.toLowerCase().includes(s) ||
+      o.customer_name.toLowerCase().includes(s) ||
+      o.company_name.toLowerCase().includes(s) ||
+      o.service_type.toLowerCase().includes(s) ||
+      o.state.toLowerCase().includes(s) ||
+      (o.referral_name && o.referral_name.toLowerCase().includes(s));
     const matchesStatus = statusFilter === "all" || o.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -39,7 +41,7 @@ export default function Orders() {
       <div className="flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input className="pl-10" placeholder="Search orders by name, company, service, state..." value={search} onChange={(e) => setSearch(e.target.value)} data-testid="input-search-orders" />
+          <Input className="pl-10" placeholder="Search orders by name, company, service, state, referral..." value={search} onChange={(e) => setSearch(e.target.value)} data-testid="input-search-orders" />
         </div>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
           <SelectTrigger className="w-[150px]" data-testid="select-order-status"><SelectValue placeholder="Status" /></SelectTrigger>
@@ -69,7 +71,10 @@ export default function Orders() {
                         <h3 className="font-semibold text-sm" data-testid={`text-order-number-${order.id}`}>{order.order_number}</h3>
                         <Badge variant={statusBadge(order.status)}>{order.status}</Badge>
                       </div>
-                      <p className="text-sm text-muted-foreground">{order.company_name} - {order.customer_name}</p>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="text-sm text-muted-foreground">{order.company_name} - {order.customer_name}</p>
+                        {order.referral_name && <Badge variant="outline" className="text-xs gap-1" data-testid={`badge-referral-${order.id}`}>Ref: {order.referral_name}</Badge>}
+                      </div>
                       <p className="text-xs text-muted-foreground">{order.service_type} {order.state ? `| ${order.state}` : ""} | {new Date(order.created_at).toLocaleDateString()}</p>
                     </div>
                     <Eye className="h-4 w-4 text-muted-foreground" />

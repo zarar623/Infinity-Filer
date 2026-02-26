@@ -194,6 +194,11 @@ export class SupabaseStorage implements IStorage {
     }
 
     const allIncludes = items.flatMap((item: any) => item.includes || []);
+    let referralName = "";
+    if (input.customer_id) {
+      const customer = await this.getCustomer(input.customer_id);
+      if (customer?.referred_by) referralName = customer.referred_by;
+    }
     await supabase.from("orders").insert({
       order_number: orderNumber,
       invoice_id: invoice.id,
@@ -205,6 +210,7 @@ export class SupabaseStorage implements IStorage {
       state: items[0]?.state || "",
       status: "pending",
       includes: allIncludes,
+      referral_name: referralName,
     });
 
     return invoice;
@@ -342,7 +348,7 @@ export class SupabaseStorage implements IStorage {
   async getDashboardStats(): Promise<any> {
     const [customers, orders, invoices, reminders] = await Promise.all([
       supabase.from("customers").select("id", { count: "exact" }),
-      supabase.from("orders").select("id, order_number, company_name, customer_name, service_type, state, status, created_at").order("created_at", { ascending: false }),
+      supabase.from("orders").select("id, order_number, company_name, customer_name, service_type, state, status, referral_name, created_at").order("created_at", { ascending: false }),
       supabase.from("invoices").select("id, invoice_number, company_name, customer_name, total, status, created_at").order("created_at", { ascending: false }),
       supabase.from("reminders").select("id, status, due_date", { count: "exact" }),
     ]);

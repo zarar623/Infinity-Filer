@@ -98,10 +98,13 @@ export default function Dashboard() {
                           <span className="text-sm font-semibold text-foreground">{order.order_number}</span>
                           <span className="text-xs text-muted-foreground">{order.service_type}{order.state ? ` - ${order.state}` : ""}</span>
                         </div>
-                        <div className="flex items-center gap-2 mt-0.5">
+                        <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                           <span className="text-sm text-foreground">{order.company_name}</span>
                           {order.customer_name && order.customer_name !== order.company_name && (
                             <span className="text-xs text-muted-foreground">({order.customer_name})</span>
+                          )}
+                          {order.referral_name && (
+                            <Badge variant="outline" className="text-[10px] h-4">Ref: {order.referral_name}</Badge>
                           )}
                         </div>
                         <span className="text-xs text-muted-foreground">{new Date(order.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span>

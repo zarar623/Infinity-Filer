@@ -51,9 +51,14 @@ export async function runMigrations() {
         recommended BOOLEAN DEFAULT false,
         tax_free BOOLEAN DEFAULT false,
         annual_franchise_tax NUMERIC DEFAULT 0,
+        notes TEXT DEFAULT '',
+        timeframe TEXT DEFAULT '',
         is_active BOOLEAN DEFAULT true,
         created_at TIMESTAMPTZ DEFAULT NOW()
       );
+
+      ALTER TABLE services ADD COLUMN IF NOT EXISTS notes TEXT DEFAULT '';
+      ALTER TABLE services ADD COLUMN IF NOT EXISTS timeframe TEXT DEFAULT '';
 
       CREATE TABLE IF NOT EXISTS bundle_packages (
         id SERIAL PRIMARY KEY,

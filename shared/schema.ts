@@ -50,6 +50,8 @@ export interface Service {
   recommended: boolean;
   tax_free: boolean;
   annual_franchise_tax: number;
+  notes: string;
+  timeframe: string;
   is_active: boolean;
   created_at: string;
 }
@@ -75,6 +77,8 @@ export const insertServiceSchema = z.object({
   recommended: z.boolean().default(false),
   tax_free: z.boolean().default(false),
   annual_franchise_tax: z.number().default(0),
+  notes: z.string().default(""),
+  timeframe: z.string().default(""),
   is_active: z.boolean().default(true),
 });
 

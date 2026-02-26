@@ -143,6 +143,32 @@ export default function Services() {
     XLSX.writeFile(wb, "services_template.xlsx");
   };
 
+  const exportServices = async () => {
+    const XLSX = await import("xlsx");
+    const exportData = services.map(s => ({
+      "Service Name": s.name,
+      "Category": s.category,
+      "State": s.state,
+      "State Fee": Number(s.state_fee),
+      "Agent Fee": Number(s.agent_fee),
+      "Unique Address": Number(s.unique_address),
+      "Vyke Number": Number(s.vyke_number),
+      "Service Charges": Number(s.service_charges),
+      "Annual Report Fee": Number(s.annual_report_fee),
+      "Annual Report Deadline": s.annual_report_deadline,
+      "State Tax Rate": s.state_tax_rate,
+      "Federal Tax": s.federal_tax,
+      "Additional Requirements": s.additional_requirements,
+      "Annual Franchise Tax": Number(s.annual_franchise_tax),
+      "What's Included": (s.includes || []).join(" | "),
+    }));
+    const ws = XLSX.utils.json_to_sheet(exportData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Services");
+    XLSX.writeFile(wb, "infinity_filer_services.xlsx");
+    toast({ title: `${exportData.length} services exported` });
+  };
+
   const filtered = services.filter(s => {
     const matchesSearch = s.name.toLowerCase().includes(search.toLowerCase()) || s.state.toLowerCase().includes(search.toLowerCase());
     const matchesCategory = categoryFilter === "all" || s.category === categoryFilter;
@@ -157,6 +183,9 @@ export default function Services() {
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <h1 className="text-2xl font-bold" data-testid="text-services-title">Services</h1>
         <div className="flex items-center gap-2 flex-wrap">
+          <Button variant="secondary" onClick={exportServices} data-testid="button-export-services">
+            <Download className="h-4 w-4 mr-2" />Export
+          </Button>
           <Button variant="secondary" onClick={downloadTemplate} data-testid="button-download-template">
             <Download className="h-4 w-4 mr-2" />Template
           </Button>

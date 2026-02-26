@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Link } from "wouter";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useLocation } from "wouter";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -10,11 +10,12 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Search, Eye, Trash2 } from "lucide-react";
+import { Plus, Search, Trash2 } from "lucide-react";
 import type { Customer } from "@shared/schema";
 
 export default function Customers() {
   const { toast } = useToast();
+  const [, navigate] = useLocation();
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ company_name: "", individual_name: "", email: "", phone: "", country: "", state: "", address: "", referred_by: "", notes: "" });
@@ -123,7 +124,12 @@ export default function Customers() {
       ) : (
         <div className="grid gap-3">
           {filtered.map((customer) => (
-            <Card key={customer.id} className="hover-elevate">
+            <Card
+              key={customer.id}
+              className="hover-elevate cursor-pointer"
+              onClick={() => navigate(`/customers/${customer.id}`)}
+              data-testid={`card-customer-${customer.id}`}
+            >
               <CardContent className="p-4">
                 <div className="flex items-center justify-between gap-4 flex-wrap">
                   <div className="flex-1 min-w-0">
@@ -135,15 +141,10 @@ export default function Customers() {
                     <p className="text-xs text-muted-foreground">{customer.email} | {customer.phone}</p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Link href={`/customers/${customer.id}`}>
-                      <Button size="icon" variant="ghost" data-testid={`button-view-customer-${customer.id}`}>
-                        <Eye className="h-4 w-4" />
-                      </Button>
-                    </Link>
                     <Button
                       size="icon"
                       variant="ghost"
-                      onClick={() => { if (confirm("Delete this customer?")) deleteMutation.mutate(customer.id); }}
+                      onClick={(e) => { e.stopPropagation(); if (confirm("Delete this customer?")) deleteMutation.mutate(customer.id); }}
                       data-testid={`button-delete-customer-${customer.id}`}
                     >
                       <Trash2 className="h-4 w-4" />

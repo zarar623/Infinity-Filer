@@ -31,10 +31,13 @@ Admin portal for Infinity Filer business (US LLC/C-Corp formation services). Bui
 - Customer management (CRUD, search, referral tracking)
 - Order management with notes, document uploads to Dropbox, "What's Included" display, and referral tracking
 - Invoice creation with line items, discounts, "What's Included", professional PDF export
-- Service catalog with "What's Included" field (LLC/C-Corp formations for all 50 US states)
+- Service catalog with conditional forms: LLC/C-Corp shows state-specific fields (fees, taxes, deadlines); general services (ITIN, Taxation, etc.) show simplified form (charges, timeframe, requirements, notes)
+- Services have `notes` and `timeframe` fields for general services
 - Bulk service upload via Excel (with "What's Included" column, pipe-separated)
-- Add Service dialog with tag-style "What's Included" builder
-- Bundle packages
+- Add/Edit Service dialog with tag-style "What's Included" builder, multi-select with bulk delete
+- Bundle packages with 3 discount modes: percentage on total, fixed amount, or per-service discounts
+- Bundle items store full service metadata (name, category, state, price, item_discount)
+- Invoice creation has "Add Services & Bundles" sidebar with search and tabs; bundles add all services as line items with bundle badge and auto-apply discounts
 - Compliance reminders (annual reports, franchise tax, BOI)
 - Reports with Excel export
 - Multi-SMTP email system with bulk send

@@ -88,8 +88,11 @@ export interface BundlePackage {
   id: number;
   name: string;
   description: string;
+  discount_type: string;
   discount_percentage: number;
   discount_amount: number;
+  total_before_discount: number;
+  total_after_discount: number;
   is_active: boolean;
   created_at: string;
 }
@@ -99,6 +102,10 @@ export interface BundleItem {
   bundle_id: number;
   service_id: number;
   service_name: string;
+  service_category: string;
+  service_state: string;
+  service_price: number;
+  item_discount: number;
 }
 
 export interface Invoice {

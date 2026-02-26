@@ -141,8 +141,11 @@ export async function registerRoutes(
 
   app.post("/api/bundles", async (req, res) => {
     try {
-      const { name, description, discount_percentage, discount_amount, service_ids } = req.body;
-      const data = await storage.createBundle({ name, description, discount_percentage, discount_amount }, service_ids || []);
+      const { name, description, discount_type, discount_percentage, discount_amount, total_before_discount, total_after_discount, items } = req.body;
+      const data = await storage.createBundle(
+        { name, description, discount_type: discount_type || "percentage", discount_percentage, discount_amount, total_before_discount: total_before_discount || 0, total_after_discount: total_after_discount || 0 },
+        items || []
+      );
       res.json(data);
     } catch (e) { res.status(400).json({ message: (e as Error).message }); }
   });

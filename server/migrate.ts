@@ -64,18 +64,34 @@ export async function runMigrations() {
         id SERIAL PRIMARY KEY,
         name TEXT NOT NULL,
         description TEXT DEFAULT '',
+        discount_type TEXT DEFAULT 'percentage',
         discount_percentage NUMERIC DEFAULT 0,
         discount_amount NUMERIC DEFAULT 0,
+        total_before_discount NUMERIC DEFAULT 0,
+        total_after_discount NUMERIC DEFAULT 0,
         is_active BOOLEAN DEFAULT true,
         created_at TIMESTAMPTZ DEFAULT NOW()
       );
+
+      ALTER TABLE bundle_packages ADD COLUMN IF NOT EXISTS discount_type TEXT DEFAULT 'percentage';
+      ALTER TABLE bundle_packages ADD COLUMN IF NOT EXISTS total_before_discount NUMERIC DEFAULT 0;
+      ALTER TABLE bundle_packages ADD COLUMN IF NOT EXISTS total_after_discount NUMERIC DEFAULT 0;
 
       CREATE TABLE IF NOT EXISTS bundle_items (
         id SERIAL PRIMARY KEY,
         bundle_id INTEGER REFERENCES bundle_packages(id) ON DELETE CASCADE,
         service_id INTEGER REFERENCES services(id) ON DELETE CASCADE,
-        service_name TEXT DEFAULT ''
+        service_name TEXT DEFAULT '',
+        service_category TEXT DEFAULT '',
+        service_state TEXT DEFAULT '',
+        service_price NUMERIC DEFAULT 0,
+        item_discount NUMERIC DEFAULT 0
       );
+
+      ALTER TABLE bundle_items ADD COLUMN IF NOT EXISTS service_category TEXT DEFAULT '';
+      ALTER TABLE bundle_items ADD COLUMN IF NOT EXISTS service_state TEXT DEFAULT '';
+      ALTER TABLE bundle_items ADD COLUMN IF NOT EXISTS service_price NUMERIC DEFAULT 0;
+      ALTER TABLE bundle_items ADD COLUMN IF NOT EXISTS item_discount NUMERIC DEFAULT 0;
 
       CREATE TABLE IF NOT EXISTS invoices (
         id SERIAL PRIMARY KEY,

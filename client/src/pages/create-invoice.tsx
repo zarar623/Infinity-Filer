@@ -5,12 +5,23 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Trash2, ArrowLeft } from "lucide-react";
-import type { Customer, Service } from "@shared/schema";
+import { Plus, Trash2, ArrowLeft, Package, Search } from "lucide-react";
+import type { Customer, Service, BundlePackage, BundleItem } from "@shared/schema";
 import { Link } from "wouter";
+
+const STATE_SPECIFIC_CATEGORIES = ["LLC Formation", "C-Corp Formation"];
+
+function getServicePrice(s: Service) {
+  if (STATE_SPECIFIC_CATEGORIES.includes(s.category)) {
+    return Number(s.state_fee) + Number(s.agent_fee) + Number(s.unique_address) + Number(s.vyke_number) + Number(s.service_charges);
+  }
+  return Number(s.service_charges);
+}
 
 interface LineItem {
   description: string;
@@ -19,6 +30,7 @@ interface LineItem {
   unit_price: number;
   service_id: number | null;
   includes: string[];
+  fromBundle?: string;
 }
 
 export default function CreateInvoice() {
@@ -26,6 +38,7 @@ export default function CreateInvoice() {
   const [, navigate] = useLocation();
   const { data: customers = [] } = useQuery<Customer[]>({ queryKey: ["/api/customers"] });
   const { data: services = [] } = useQuery<Service[]>({ queryKey: ["/api/services"] });
+  const { data: bundles = [] } = useQuery<BundlePackage[]>({ queryKey: ["/api/bundles"] });
 
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [items, setItems] = useState<LineItem[]>([{ description: "", state: "", quantity: 1, unit_price: 0, service_id: null, includes: [] }]);
@@ -34,6 +47,8 @@ export default function CreateInvoice() {
   const [discountNote, setDiscountNote] = useState("");
   const [notes, setNotes] = useState("");
   const [dueDate, setDueDate] = useState("");
+  const [serviceSearch, setServiceSearch] = useState("");
+  const [serviceTab, setServiceTab] = useState("services");
 
   const subtotal = items.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
   const discCalc = discountPercentage > 0 ? subtotal * (discountPercentage / 100) : discountAmount;
@@ -51,7 +66,7 @@ export default function CreateInvoice() {
   const selectService = (index: number, serviceId: string) => {
     const service = services.find(s => s.id === Number(serviceId));
     if (service) {
-      const totalPrice = Number(service.state_fee) + Number(service.agent_fee) + Number(service.unique_address) + Number(service.vyke_number) + Number(service.service_charges);
+      const totalPrice = getServicePrice(service);
       const updated = [...items];
       updated[index] = {
         description: `${service.name} - ${service.category}${service.state ? ` (${service.state})` : ""}`,
@@ -63,6 +78,66 @@ export default function CreateInvoice() {
       };
       setItems(updated);
     }
+  };
+
+  const [bundleItemsCache, setBundleItemsCache] = useState<Record<number, BundleItem[]>>({});
+
+  const addBundle = async (bundle: BundlePackage) => {
+    let bundleItems = bundleItemsCache[bundle.id];
+    if (!bundleItems) {
+      const res = await fetch(`/api/bundles/${bundle.id}/items`);
+      bundleItems = await res.json();
+      setBundleItemsCache(prev => ({ ...prev, [bundle.id]: bundleItems }));
+    }
+
+    const newItems: LineItem[] = bundleItems.map(bi => {
+      const service = services.find(s => s.id === bi.service_id);
+      const price = service ? getServicePrice(service) : Number(bi.service_price);
+      const discount = Number(bi.item_discount) || 0;
+
+      let itemPrice = price;
+      if (bundle.discount_type === "per_service") {
+        itemPrice = price - discount;
+      }
+
+      return {
+        description: `${bi.service_name || service?.name || "Service"} - ${bi.service_category || service?.category || ""}${(bi.service_state || service?.state) ? ` (${bi.service_state || service?.state})` : ""}`,
+        state: bi.service_state || service?.state || "",
+        quantity: 1,
+        unit_price: itemPrice,
+        service_id: bi.service_id,
+        includes: service?.includes || [],
+        fromBundle: bundle.name,
+      };
+    });
+
+    if (bundle.discount_type === "percentage" && Number(bundle.discount_percentage) > 0) {
+      const bundleSubtotal = newItems.reduce((sum, i) => sum + i.unit_price, 0);
+      const discAmt = bundleSubtotal * (Number(bundle.discount_percentage) / 100);
+      newItems.push({
+        description: `${bundle.name} - Bundle Discount (${bundle.discount_percentage}%)`,
+        state: "",
+        quantity: 1,
+        unit_price: -discAmt,
+        service_id: null,
+        includes: [],
+        fromBundle: bundle.name,
+      });
+    } else if (bundle.discount_type === "fixed" && Number(bundle.discount_amount) > 0) {
+      newItems.push({
+        description: `${bundle.name} - Bundle Discount`,
+        state: "",
+        quantity: 1,
+        unit_price: -Number(bundle.discount_amount),
+        service_id: null,
+        includes: [],
+        fromBundle: bundle.name,
+      });
+    }
+
+    const hasEmptyFirst = items.length === 1 && !items[0].description;
+    setItems(hasEmptyFirst ? newItems : [...items, ...newItems]);
+    toast({ title: `Bundle "${bundle.name}" added with ${bundleItems.length} services` });
   };
 
   const createMutation = useMutation({
@@ -102,6 +177,16 @@ export default function CreateInvoice() {
       navigate(`/invoices/${data.id}`);
     },
     onError: (e) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+  });
+
+  const filteredServices = services.filter(s => {
+    const q = serviceSearch.toLowerCase();
+    return s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q) || s.state.toLowerCase().includes(q);
+  });
+
+  const filteredBundles = bundles.filter(b => {
+    const q = serviceSearch.toLowerCase();
+    return b.name.toLowerCase().includes(q) || b.description.toLowerCase().includes(q);
   });
 
   return (
@@ -147,26 +232,31 @@ export default function CreateInvoice() {
               {items.map((item, index) => (
                 <div key={index} className="p-4 border rounded-md space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <Label className="text-xs font-medium text-muted-foreground">Item #{index + 1}</Label>
+                    <div className="flex items-center gap-2">
+                      <Label className="text-xs font-medium text-muted-foreground">Item #{index + 1}</Label>
+                      {item.fromBundle && <Badge variant="secondary" className="text-[10px]"><Package className="h-3 w-3 mr-1" />{item.fromBundle}</Badge>}
+                    </div>
                     {items.length > 1 && (
                       <Button size="icon" variant="ghost" onClick={() => removeItem(index)}>
                         <Trash2 className="h-4 w-4" />
                       </Button>
                     )}
                   </div>
-                  <div>
-                    <Label className="text-xs">Select Service (optional)</Label>
-                    <Select onValueChange={(val) => selectService(index, val)}>
-                      <SelectTrigger><SelectValue placeholder="Choose a service..." /></SelectTrigger>
-                      <SelectContent>
-                        {services.map(s => (
-                          <SelectItem key={s.id} value={String(s.id)}>
-                            {s.name} - {s.category} {s.state ? `(${s.state})` : ""} - ${(Number(s.state_fee) + Number(s.agent_fee) + Number(s.unique_address) + Number(s.vyke_number) + Number(s.service_charges)).toFixed(2)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  {!item.fromBundle && (
+                    <div>
+                      <Label className="text-xs">Select Service</Label>
+                      <Select onValueChange={(val) => selectService(index, val)}>
+                        <SelectTrigger data-testid={`select-service-${index}`}><SelectValue placeholder="Choose a service..." /></SelectTrigger>
+                        <SelectContent>
+                          {services.map(s => (
+                            <SelectItem key={s.id} value={String(s.id)}>
+                              {s.name} - {s.category} {s.state ? `(${s.state})` : ""} - ${getServicePrice(s).toFixed(2)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
                   <div>
                     <Label className="text-xs">Description</Label>
                     <Input value={item.description} onChange={(e) => updateItem(index, "description", e.target.value)} data-testid={`input-item-desc-${index}`} />
@@ -203,6 +293,83 @@ export default function CreateInvoice() {
         </div>
 
         <div className="space-y-6">
+          <Card>
+            <CardHeader><CardTitle>Add Services & Bundles</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Input className="pl-10" placeholder="Search..." value={serviceSearch} onChange={(e) => setServiceSearch(e.target.value)} data-testid="input-service-search" />
+              </div>
+              <Tabs value={serviceTab} onValueChange={setServiceTab}>
+                <TabsList className="w-full">
+                  <TabsTrigger value="services" className="flex-1" data-testid="tab-invoice-services">Services</TabsTrigger>
+                  <TabsTrigger value="bundles" className="flex-1" data-testid="tab-invoice-bundles">Bundles ({bundles.length})</TabsTrigger>
+                </TabsList>
+                <TabsContent value="services" className="mt-2">
+                  <div className="max-h-64 overflow-y-auto border rounded-md divide-y">
+                    {filteredServices.length === 0 ? (
+                      <p className="p-3 text-xs text-muted-foreground text-center">No services found</p>
+                    ) : filteredServices.map(s => (
+                      <div key={s.id} className="flex items-center justify-between px-3 py-2 hover:bg-accent/50 cursor-pointer" onClick={() => {
+                        const price = getServicePrice(s);
+                        const newItem: LineItem = {
+                          description: `${s.name} - ${s.category}${s.state ? ` (${s.state})` : ""}`,
+                          state: s.state,
+                          quantity: 1,
+                          unit_price: price,
+                          service_id: s.id,
+                          includes: s.includes || [],
+                        };
+                        const hasEmptyFirst = items.length === 1 && !items[0].description;
+                        setItems(hasEmptyFirst ? [newItem] : [...items, newItem]);
+                      }} data-testid={`quick-add-service-${s.id}`}>
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium truncate">{s.name}</p>
+                          <p className="text-[10px] text-muted-foreground">{s.category}{s.state ? ` - ${s.state}` : ""}</p>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className="text-xs font-semibold">${getServicePrice(s).toFixed(2)}</span>
+                          <Plus className="h-3 w-3 text-primary" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </TabsContent>
+                <TabsContent value="bundles" className="mt-2">
+                  <div className="max-h-64 overflow-y-auto border rounded-md divide-y">
+                    {filteredBundles.length === 0 ? (
+                      <p className="p-3 text-xs text-muted-foreground text-center">No bundles found</p>
+                    ) : filteredBundles.map(b => (
+                      <div key={b.id} className="px-3 py-3 hover:bg-accent/50 cursor-pointer" onClick={() => addBundle(b)} data-testid={`quick-add-bundle-${b.id}`}>
+                        <div className="flex items-center justify-between">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <Package className="h-4 w-4 text-primary shrink-0" />
+                              <p className="text-sm font-medium truncate">{b.name}</p>
+                            </div>
+                            {b.description && <p className="text-[10px] text-muted-foreground mt-0.5 ml-6">{b.description}</p>}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {Number(b.total_before_discount) > 0 && Number(b.total_before_discount) !== Number(b.total_after_discount) && (
+                              <span className="text-[10px] text-muted-foreground line-through">${Number(b.total_before_discount).toFixed(2)}</span>
+                            )}
+                            <span className="text-xs font-semibold">${Number(b.total_after_discount).toFixed(2)}</span>
+                            <Plus className="h-3 w-3 text-primary" />
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 mt-1 ml-6">
+                          {b.discount_type === "percentage" && Number(b.discount_percentage) > 0 && <Badge variant="secondary" className="text-[10px]">{b.discount_percentage}% off</Badge>}
+                          {b.discount_type === "fixed" && Number(b.discount_amount) > 0 && <Badge variant="secondary" className="text-[10px]">${Number(b.discount_amount).toFixed(2)} off</Badge>}
+                          {b.discount_type === "per_service" && <Badge variant="secondary" className="text-[10px]">Per-service discounts</Badge>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </TabsContent>
+              </Tabs>
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader><CardTitle>Discount</CardTitle></CardHeader>
             <CardContent className="space-y-3">

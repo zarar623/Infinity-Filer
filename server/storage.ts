@@ -23,7 +23,7 @@ export interface IStorage {
 
   getBundles(): Promise<BundlePackage[]>;
   getBundleItems(bundleId: number): Promise<BundleItem[]>;
-  createBundle(data: Partial<BundlePackage>, items: number[]): Promise<BundlePackage>;
+  createBundle(data: Partial<BundlePackage>, items: Partial<BundleItem>[]): Promise<BundlePackage>;
   deleteBundle(id: number): Promise<void>;
 
   getInvoices(): Promise<Invoice[]>;
@@ -158,11 +158,11 @@ export class SupabaseStorage implements IStorage {
     return data || [];
   }
 
-  async createBundle(input: Partial<BundlePackage>, serviceIds: number[]): Promise<BundlePackage> {
+  async createBundle(input: Partial<BundlePackage>, bundleItems: Partial<BundleItem>[]): Promise<BundlePackage> {
     const { data: bundle, error } = await supabase.from("bundle_packages").insert(input).select().single();
     if (error) throw error;
-    if (serviceIds.length > 0) {
-      const items = serviceIds.map(sid => ({ bundle_id: bundle.id, service_id: sid, service_name: "" }));
+    if (bundleItems.length > 0) {
+      const items = bundleItems.map(item => ({ ...item, bundle_id: bundle.id }));
       await supabase.from("bundle_items").insert(items);
     }
     return bundle;

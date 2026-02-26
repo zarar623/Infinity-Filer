@@ -37,3 +37,13 @@ author = "agent"
 task = "shell.exec"
 args = "npm run dev"
 waitForPort = 5000
+
+[userenv]
+
+[userenv.shared]
+SUPABASE_URL = "https://xjwjkavutkadjxhxndkt.supabase.co"
+SUPABASE_DB_HOST = "aws-1-ap-southeast-2.pooler.supabase.com"
+SUPABASE_DB_PORT = "6543"
+SUPABASE_DB_NAME = "postgres"
+SUPABASE_DB_USER = "postgres.xjwjkavutkadjxhxndkt"
+DROPBOX_APP_KEY = "vv6gypecbdftjhh"

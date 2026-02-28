@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { countries } from "@/lib/countries";
@@ -54,13 +54,42 @@ export default function CustomerFormFields({ form, onChange, testIdPrefix = "cus
   const [phoneCodeSearch, setPhoneCodeSearch] = useState("");
   const [showCountryDropdown, setShowCountryDropdown] = useState(false);
   const [showPhoneDropdown, setShowPhoneDropdown] = useState(false);
+  const [selectedCountryCode, setSelectedCountryCode] = useState(() => {
+    if (form.country) {
+      const c = countries.find(c => c.name === form.country);
+      if (c) return c.code;
+    }
+    return "";
+  });
 
   const { dialCode: selectedDialCode, localNumber } = parsePhoneParts(form.phone);
 
+  useEffect(() => {
+    if (form.country) {
+      const c = countries.find(c => c.name === form.country);
+      if (c) setSelectedCountryCode(c.code);
+    }
+  }, [form.country]);
+
+  useEffect(() => {
+    if (!selectedDialCode) {
+      setSelectedCountryCode("");
+    } else if (selectedCountryCode) {
+      const current = countries.find(c => c.code === selectedCountryCode);
+      if (current && current.dialCode !== selectedDialCode) {
+        setSelectedCountryCode("");
+      }
+    }
+  }, [selectedDialCode]);
+
   const selectedCountryInfo = useMemo(() => {
+    if (selectedCountryCode) {
+      const byCode = countries.find(c => c.code === selectedCountryCode);
+      if (byCode) return byCode;
+    }
     if (!selectedDialCode) return null;
     return countries.find(c => c.dialCode === selectedDialCode) || null;
-  }, [selectedDialCode]);
+  }, [selectedDialCode, selectedCountryCode]);
 
   const filteredCountries = useMemo(() => {
     const s = countrySearch.toLowerCase();
@@ -79,6 +108,7 @@ export default function CustomerFormFields({ form, onChange, testIdPrefix = "cus
   const handleCountrySelect = (name: string) => {
     const country = countries.find(c => c.name === name);
     if (country) {
+      setSelectedCountryCode(country.code);
       const newPhone = localNumber ? `${country.dialCode} ${localNumber}` : country.dialCode;
       onChange({ ...form, country: name, phone: newPhone });
     } else {
@@ -88,8 +118,9 @@ export default function CustomerFormFields({ form, onChange, testIdPrefix = "cus
     setShowCountryDropdown(false);
   };
 
-  const handlePhoneCodeSelect = (dialCode: string) => {
-    const newPhone = localNumber ? `${dialCode} ${localNumber}` : dialCode;
+  const handlePhoneCodeSelect = (country: { code: string; dialCode: string }) => {
+    setSelectedCountryCode(country.code);
+    const newPhone = localNumber ? `${country.dialCode} ${localNumber}` : country.dialCode;
     onChange({ ...form, phone: newPhone });
     setPhoneCodeSearch("");
     setShowPhoneDropdown(false);
@@ -205,7 +236,7 @@ export default function CustomerFormFields({ form, onChange, testIdPrefix = "cus
                       key={c.code + c.dialCode}
                       type="button"
                       className="w-full text-left px-3 py-2 text-sm hover:bg-accent cursor-pointer"
-                      onClick={() => handlePhoneCodeSelect(c.dialCode)}
+                      onClick={() => handlePhoneCodeSelect({ code: c.code, dialCode: c.dialCode })}
                     >
                       <span className="font-medium">{c.dialCode}</span>
                       <span className="ml-2 text-muted-foreground">{c.name}</span>

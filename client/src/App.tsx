@@ -13,6 +13,7 @@ import CustomerDetail from "@/pages/customer-detail";
 import Invoices from "@/pages/invoices";
 import InvoiceDetail from "@/pages/invoice-detail";
 import CreateInvoice from "@/pages/create-invoice";
+import EditInvoice from "@/pages/edit-invoice";
 import Services from "@/pages/services";
 import Reminders from "@/pages/reminders";
 import Reports from "@/pages/reports";
@@ -30,6 +31,7 @@ function Router() {
       <Route path="/customers/:id" component={CustomerDetail} />
       <Route path="/invoices" component={Invoices} />
       <Route path="/invoices/create" component={CreateInvoice} />
+      <Route path="/invoices/:id/edit" component={EditInvoice} />
       <Route path="/invoices/:id" component={InvoiceDetail} />
       <Route path="/services" component={Services} />
       <Route path="/reminders" component={Reminders} />

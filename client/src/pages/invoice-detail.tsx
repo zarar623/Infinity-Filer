@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { ArrowLeft, Download } from "lucide-react";
+import { ArrowLeft, Download, Pencil } from "lucide-react";
 import type { Invoice, InvoiceItem, CompanySettings } from "@shared/schema";
 import logoPath from "@assets/logo_1772131777440.png";
 
@@ -304,6 +304,7 @@ export default function InvoiceDetail() {
               <SelectItem value="cancelled">Cancelled</SelectItem>
             </SelectContent>
           </Select>
+          <Link href={`/invoices/${id}/edit`}><Button variant="outline"><Pencil className="h-4 w-4 mr-2" />Edit Invoice</Button></Link>
           <Button variant="secondary" onClick={exportPDF} data-testid="button-export-pdf"><Download className="h-4 w-4 mr-2" />Export PDF</Button>
         </div>
       </div>

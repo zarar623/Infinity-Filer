@@ -202,8 +202,13 @@ export async function registerRoutes(
 
   app.patch("/api/invoices/:id", async (req, res) => {
     try {
-      const data = await storage.updateInvoice(Number(req.params.id), req.body);
-      res.json(data);
+      const { items, ...invoiceData } = req.body;
+      const data = await storage.updateInvoice(Number(req.params.id), invoiceData);
+      if (items && Array.isArray(items)) {
+        await storage.replaceInvoiceItems(Number(req.params.id), items);
+      }
+      const updated = await storage.getInvoice(Number(req.params.id));
+      res.json(updated || data);
     } catch (e) { res.status(400).json({ message: (e as Error).message }); }
   });
 

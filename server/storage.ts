@@ -32,6 +32,7 @@ export interface IStorage {
   createInvoice(data: InsertInvoice, items: Partial<InvoiceItem>[]): Promise<Invoice>;
   updateInvoice(id: number, data: Partial<Invoice>): Promise<Invoice | null>;
   getInvoiceItems(invoiceId: number): Promise<InvoiceItem[]>;
+  replaceInvoiceItems(invoiceId: number, items: Partial<InvoiceItem>[]): Promise<void>;
 
   getOrders(): Promise<Order[]>;
   getOrder(id: number): Promise<Order | null>;
@@ -244,6 +245,15 @@ export class SupabaseStorage implements IStorage {
     const { data, error } = await supabase.from("invoice_items").select("*").eq("invoice_id", invoiceId);
     if (error) throw error;
     return data || [];
+  }
+
+  async replaceInvoiceItems(invoiceId: number, items: Partial<InvoiceItem>[]): Promise<void> {
+    await supabase.from("invoice_items").delete().eq("invoice_id", invoiceId);
+    if (items.length > 0) {
+      const rows = items.map(item => ({ ...item, invoice_id: invoiceId }));
+      const { error } = await supabase.from("invoice_items").insert(rows);
+      if (error) throw error;
+    }
   }
 
   async getOrders(): Promise<Order[]> {

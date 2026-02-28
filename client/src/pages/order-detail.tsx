@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo } from "react";
+import { useState, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRoute, Link } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,10 +8,12 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { ArrowLeft, Plus, FileText, StickyNote, Calendar, Download, Trash2, Upload, CloudOff, Cloud, Eye, UserPlus, Search } from "lucide-react";
+import { ArrowLeft, Plus, FileText, StickyNote, Calendar, Download, Trash2, Upload, CloudOff, Cloud, Eye, Pencil } from "lucide-react";
 import type { Order, OrderNote, OrderDocument, Invoice, InvoiceItem, Customer } from "@shared/schema";
+import CustomerFormFields from "@/components/customer-form-fields";
 
 export default function OrderDetail() {
   const [, params] = useRoute("/orders/:id");
@@ -23,8 +25,12 @@ export default function OrderDetail() {
   const [docName, setDocName] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [showCustomerPicker, setShowCustomerPicker] = useState(false);
-  const [customerSearch, setCustomerSearch] = useState("");
+  const [editCustomerOpen, setEditCustomerOpen] = useState(false);
+  const [editForm, setEditForm] = useState({
+    company_name: "", individual_name: "", email: "", phone: "",
+    country: "", state_province: "", residential_address: "",
+    referred_by: "", notes: ""
+  });
 
   const { data: order, isLoading } = useQuery<Order>({ queryKey: [`/api/orders/${id}`], enabled: !!id });
   const { data: notes = [] } = useQuery<OrderNote[]>({ queryKey: [`/api/orders/${id}/notes`], enabled: !!id });
@@ -40,20 +46,10 @@ export default function OrderDetail() {
     queryKey: [`/api/invoices/${order?.invoice_id}/items`],
     enabled: !!order?.invoice_id,
   });
-  const { data: customers = [] } = useQuery<Customer[]>({
-    queryKey: ["/api/customers"],
-    enabled: showCustomerPicker,
+  const { data: customer } = useQuery<Customer>({
+    queryKey: [`/api/customers/${order?.customer_id}`],
+    enabled: !!order?.customer_id,
   });
-
-  const filteredCustomers = useMemo(() => {
-    if (!customerSearch) return customers;
-    const s = customerSearch.toLowerCase();
-    return customers.filter(c =>
-      (c.individual_name || "").toLowerCase().includes(s) ||
-      (c.company_name || "").toLowerCase().includes(s) ||
-      (c.email || "").toLowerCase().includes(s)
-    );
-  }, [customers, customerSearch]);
 
   const updateMutation = useMutation({
     mutationFn: async (data: Partial<Order>) => {
@@ -65,6 +61,23 @@ export default function OrderDetail() {
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       toast({ title: "Order updated" });
     },
+  });
+
+  const updateCustomerMutation = useMutation({
+    mutationFn: async (data: typeof editForm) => {
+      if (!order?.customer_id) throw new Error("No customer linked");
+      const res = await apiRequest("PATCH", `/api/customers/${order.customer_id}`, data);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [`/api/customers/${order?.customer_id}`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/customers"] });
+      queryClient.invalidateQueries({ queryKey: [`/api/orders/${id}`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+      setEditCustomerOpen(false);
+      toast({ title: "Customer updated successfully" });
+    },
+    onError: (e) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
   const noteMutation = useMutation({
@@ -113,14 +126,21 @@ export default function OrderDetail() {
     onError: (e) => toast({ title: "Delete failed", description: (e as Error).message, variant: "destructive" }),
   });
 
-  const handleCustomerSelect = (customer: Customer) => {
-    updateMutation.mutate({
-      customer_id: customer.id,
-      customer_name: customer.individual_name || customer.company_name || "",
-      company_name: customer.company_name || "",
-    } as any);
-    setShowCustomerPicker(false);
-    setCustomerSearch("");
+  const openEditCustomer = () => {
+    if (customer) {
+      setEditForm({
+        company_name: customer.company_name || "",
+        individual_name: customer.individual_name || "",
+        email: customer.email || "",
+        phone: customer.phone || "",
+        country: customer.country || "",
+        state_province: customer.state_province || "",
+        residential_address: customer.residential_address || "",
+        referred_by: customer.referred_by || "",
+        notes: customer.notes || "",
+      });
+      setEditCustomerOpen(true);
+    }
   };
 
   if (isLoading) return <div className="p-6"><Skeleton className="h-64" /></div>;
@@ -160,48 +180,15 @@ export default function OrderDetail() {
                   variant="ghost"
                   size="sm"
                   className="h-6 text-xs px-2"
-                  onClick={() => setShowCustomerPicker(!showCustomerPicker)}
+                  onClick={openEditCustomer}
+                  disabled={!customer}
                 >
-                  <UserPlus className="h-3 w-3 mr-1" />
-                  {showCustomerPicker ? "Cancel" : "Change Customer"}
+                  <Pencil className="h-3 w-3 mr-1" />
+                  Edit Customer
                 </Button>
               </div>
               <p className="text-sm font-medium">{order.company_name}</p>
             </div>
-
-            {showCustomerPicker && (
-              <div className="border rounded-md p-3 space-y-2 bg-accent/30">
-                <div className="relative">
-                  <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground" />
-                  <Input
-                    className="pl-7 h-8 text-sm"
-                    placeholder="Search customers..."
-                    value={customerSearch}
-                    onChange={(e) => setCustomerSearch(e.target.value)}
-                    autoFocus
-                  />
-                </div>
-                <div className="max-h-40 overflow-y-auto space-y-1">
-                  {filteredCustomers.length === 0 ? (
-                    <p className="text-xs text-muted-foreground p-2">No customers found</p>
-                  ) : (
-                    filteredCustomers.map(c => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        className="w-full text-left px-2 py-1.5 text-sm rounded hover:bg-accent cursor-pointer"
-                        onClick={() => handleCustomerSelect(c)}
-                      >
-                        <span className="font-medium">{c.company_name || c.individual_name}</span>
-                        {c.company_name && <span className="text-muted-foreground ml-1">- {c.individual_name}</span>}
-                        <p className="text-xs text-muted-foreground">{c.email}</p>
-                      </button>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
-
             <div><p className="text-xs text-muted-foreground">Customer</p><p className="text-sm">{order.customer_name}</p></div>
             <div>
               <p className="text-xs text-muted-foreground">Services ({allServices.length})</p>
@@ -432,6 +419,20 @@ export default function OrderDetail() {
           </Card>
         </div>
       </div>
+
+      <Dialog open={editCustomerOpen} onOpenChange={setEditCustomerOpen}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Edit Customer</DialogTitle></DialogHeader>
+          <CustomerFormFields form={editForm} onChange={setEditForm} testIdPrefix="edit-order-customer" />
+          <Button
+            onClick={() => updateCustomerMutation.mutate(editForm)}
+            disabled={updateCustomerMutation.isPending || !editForm.individual_name || !editForm.email || !editForm.phone}
+            className="w-full"
+          >
+            {updateCustomerMutation.isPending ? "Saving..." : "Save Changes"}
+          </Button>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

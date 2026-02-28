@@ -34,15 +34,7 @@ export default function CustomerFormFields({ form, onChange, testIdPrefix = "cus
   const [showCountryDropdown, setShowCountryDropdown] = useState(false);
   const [showPhoneDropdown, setShowPhoneDropdown] = useState(false);
 
-  const { dialCode: currentDialCode, localNumber: currentLocalNumber } = parsePhoneParts(form.phone);
-  const [selectedDialCode, setSelectedDialCode] = useState(currentDialCode);
-  const [localNumber, setLocalNumber] = useState(currentLocalNumber);
-
-  useEffect(() => {
-    const { dialCode, localNumber: ln } = parsePhoneParts(form.phone);
-    setSelectedDialCode(dialCode);
-    setLocalNumber(ln);
-  }, [form.phone]);
+  const [selectedDialCode, setSelectedDialCode] = useState(() => parsePhoneParts(form.phone).dialCode);
 
   const filteredCountries = useMemo(() => {
     const s = countrySearch.toLowerCase();
@@ -64,17 +56,12 @@ export default function CustomerFormFields({ form, onChange, testIdPrefix = "cus
     return c ? c.format : "";
   }, [selectedDialCode]);
 
-  const buildPhone = (code: string, local: string) => {
-    if (code && local) return `${code} ${local}`;
-    if (code) return code;
-    return local;
-  };
-
   const handleCountrySelect = (name: string) => {
     const country = countries.find(c => c.name === name);
     if (country) {
       setSelectedDialCode(country.dialCode);
-      const newPhone = buildPhone(country.dialCode, localNumber);
+      const { localNumber } = parsePhoneParts(form.phone);
+      const newPhone = localNumber ? `${country.dialCode} ${localNumber}` : country.dialCode;
       onChange({ ...form, country: name, phone: newPhone });
     } else {
       onChange({ ...form, country: name });
@@ -85,16 +72,11 @@ export default function CustomerFormFields({ form, onChange, testIdPrefix = "cus
 
   const handlePhoneCodeSelect = (dialCode: string) => {
     setSelectedDialCode(dialCode);
-    const newPhone = buildPhone(dialCode, localNumber);
+    const { localNumber } = parsePhoneParts(form.phone);
+    const newPhone = localNumber ? `${dialCode} ${localNumber}` : dialCode;
     onChange({ ...form, phone: newPhone });
     setPhoneCodeSearch("");
     setShowPhoneDropdown(false);
-  };
-
-  const handleLocalNumberChange = (value: string) => {
-    setLocalNumber(value);
-    const newPhone = buildPhone(selectedDialCode, value);
-    onChange({ ...form, phone: newPhone });
   };
 
   return (
@@ -169,54 +151,46 @@ export default function CustomerFormFields({ form, onChange, testIdPrefix = "cus
         <Label>Personal Contact Number *</Label>
         <div className="flex gap-2">
           <div className="relative w-[180px] shrink-0">
-            {selectedDialCode ? (
-              <div className="flex h-10 items-center rounded-md border bg-muted px-3 text-sm font-medium cursor-default">
-                {selectedDialCode}
+            <Input
+              value={showPhoneDropdown ? phoneCodeSearch : selectedDialCode || ""}
+              onChange={(e) => {
+                setPhoneCodeSearch(e.target.value);
+                if (!showPhoneDropdown) setShowPhoneDropdown(true);
+              }}
+              onFocus={() => {
+                setShowPhoneDropdown(true);
+                setPhoneCodeSearch("");
+              }}
+              placeholder="Country code"
+              className="text-sm"
+            />
+            {showPhoneDropdown && (
+              <div className="absolute z-50 w-[280px] mt-1 max-h-48 overflow-y-auto bg-popover border rounded-md shadow-lg">
+                {filteredPhoneCodes.length === 0 ? (
+                  <div className="p-2 text-sm text-muted-foreground">No codes found</div>
+                ) : (
+                  filteredPhoneCodes.map(c => (
+                    <button
+                      key={c.code + c.dialCode}
+                      type="button"
+                      className="w-full text-left px-3 py-2 text-sm hover:bg-accent cursor-pointer"
+                      onClick={() => handlePhoneCodeSelect(c.dialCode)}
+                    >
+                      <span className="font-medium">{c.dialCode}</span>
+                      <span className="ml-2 text-muted-foreground">{c.name}</span>
+                    </button>
+                  ))
+                )}
               </div>
-            ) : (
-              <>
-                <Input
-                  value={showPhoneDropdown ? phoneCodeSearch : ""}
-                  onChange={(e) => {
-                    setPhoneCodeSearch(e.target.value);
-                    if (!showPhoneDropdown) setShowPhoneDropdown(true);
-                  }}
-                  onFocus={() => {
-                    setShowPhoneDropdown(true);
-                    setPhoneCodeSearch("");
-                  }}
-                  placeholder="Country code"
-                  className="text-sm"
-                />
-                {showPhoneDropdown && (
-                  <div className="absolute z-50 w-[280px] mt-1 max-h-48 overflow-y-auto bg-popover border rounded-md shadow-lg">
-                    {filteredPhoneCodes.length === 0 ? (
-                      <div className="p-2 text-sm text-muted-foreground">No codes found</div>
-                    ) : (
-                      filteredPhoneCodes.map(c => (
-                        <button
-                          key={c.code + c.dialCode}
-                          type="button"
-                          className="w-full text-left px-3 py-2 text-sm hover:bg-accent cursor-pointer"
-                          onClick={() => handlePhoneCodeSelect(c.dialCode)}
-                        >
-                          <span className="font-medium">{c.dialCode}</span>
-                          <span className="ml-2 text-muted-foreground">{c.name}</span>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                )}
-                {showPhoneDropdown && (
-                  <div className="fixed inset-0 z-40" onClick={() => { setShowPhoneDropdown(false); setPhoneCodeSearch(""); }} />
-                )}
-              </>
+            )}
+            {showPhoneDropdown && (
+              <div className="fixed inset-0 z-40" onClick={() => { setShowPhoneDropdown(false); setPhoneCodeSearch(""); }} />
             )}
           </div>
           <Input
             className="flex-1"
-            value={localNumber}
-            onChange={(e) => handleLocalNumberChange(e.target.value)}
+            value={form.phone}
+            onChange={(e) => onChange({ ...form, phone: e.target.value })}
             placeholder={selectedCountryFormat || "Phone number"}
             data-testid={`input-${testIdPrefix}-phone`}
           />

@@ -8,10 +8,11 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Switch } from "@/components/ui/switch";
-import { Plus, Trash2, ArrowLeft, Package, Search } from "lucide-react";
+import { Plus, Trash2, ArrowLeft, Package, Search, UserPlus } from "lucide-react";
 import type { Customer, Service, BundlePackage, BundleItem, CompanySettings } from "@shared/schema";
 import { Link } from "wouter";
 
@@ -54,6 +55,26 @@ export default function CreateInvoice() {
   const [serviceSearch, setServiceSearch] = useState("");
   const [serviceTab, setServiceTab] = useState("services");
   const [pkrEnabled, setPkrEnabled] = useState(false);
+  const [newCustomerOpen, setNewCustomerOpen] = useState(false);
+  const [newCustomerForm, setNewCustomerForm] = useState({
+    company_name: "", individual_name: "", email: "", phone: "",
+    country: "", state: "", address: "", referred_by: "", notes: "",
+  });
+
+  const newCustomerMutation = useMutation({
+    mutationFn: async (data: typeof newCustomerForm) => {
+      const res = await apiRequest("POST", "/api/customers", data);
+      return res.json();
+    },
+    onSuccess: (data: Customer) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/customers"] });
+      setSelectedCustomer(data);
+      setNewCustomerOpen(false);
+      setNewCustomerForm({ company_name: "", individual_name: "", email: "", phone: "", country: "", state: "", address: "", referred_by: "", notes: "" });
+      toast({ title: "Customer created and selected" });
+    },
+    onError: (e) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+  });
 
   const subtotal = items.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
   const discCalc = discountPercentage > 0 ? subtotal * (discountPercentage / 100) : discountAmount;
@@ -227,11 +248,25 @@ export default function CreateInvoice() {
           <Card>
             <CardHeader><CardTitle>Customer Details</CardTitle></CardHeader>
             <CardContent>
-              <Select onValueChange={(val) => setSelectedCustomer(customers.find(c => c.id === Number(val)) || null)}>
+              <Select
+                value={selectedCustomer ? String(selectedCustomer.id) : undefined}
+                onValueChange={(val) => setSelectedCustomer(customers.find(c => c.id === Number(val)) || null)}
+              >
                 <SelectTrigger data-testid="select-customer">
                   <SelectValue placeholder="Select a customer" />
                 </SelectTrigger>
                 <SelectContent>
+                  <div
+                    className="flex items-center gap-2 px-2 py-2 text-sm font-medium text-primary cursor-pointer hover:bg-accent rounded-sm border-b mb-1"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setNewCustomerOpen(true);
+                    }}
+                  >
+                    <UserPlus className="h-4 w-4" />
+                    Add New Customer
+                  </div>
                   {customers.map(c => (
                     <SelectItem key={c.id} value={String(c.id)}>{c.company_name} - {c.individual_name}</SelectItem>
                   ))}
@@ -246,6 +281,48 @@ export default function CreateInvoice() {
               )}
             </CardContent>
           </Card>
+
+          <Dialog open={newCustomerOpen} onOpenChange={setNewCustomerOpen}>
+            <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+              <DialogHeader><DialogTitle>Add New Customer</DialogTitle></DialogHeader>
+              <div className="space-y-4">
+                {[
+                  { key: "company_name", label: "Company Name *" },
+                  { key: "individual_name", label: "Individual Name *" },
+                  { key: "email", label: "Email *" },
+                  { key: "phone", label: "Phone *" },
+                  { key: "country", label: "Country" },
+                  { key: "state", label: "State" },
+                  { key: "address", label: "Address" },
+                  { key: "referred_by", label: "Referred By" },
+                ].map(({ key, label }) => (
+                  <div key={key}>
+                    <Label>{label}</Label>
+                    <Input
+                      value={(newCustomerForm as any)[key]}
+                      onChange={(e) => setNewCustomerForm({ ...newCustomerForm, [key]: e.target.value })}
+                    />
+                  </div>
+                ))}
+                <div>
+                  <Label>Notes</Label>
+                  <textarea
+                    className="w-full rounded-md border p-2 text-sm bg-background"
+                    rows={3}
+                    value={newCustomerForm.notes}
+                    onChange={(e) => setNewCustomerForm({ ...newCustomerForm, notes: e.target.value })}
+                  />
+                </div>
+                <Button
+                  onClick={() => newCustomerMutation.mutate(newCustomerForm)}
+                  disabled={newCustomerMutation.isPending || !newCustomerForm.company_name || !newCustomerForm.individual_name || !newCustomerForm.email || !newCustomerForm.phone}
+                  className="w-full"
+                >
+                  {newCustomerMutation.isPending ? "Saving..." : "Save & Select Customer"}
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
 
           <Card>
             <CardHeader>

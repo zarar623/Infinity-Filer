@@ -7,21 +7,21 @@ export interface Customer {
   email: string;
   phone: string;
   country: string;
-  state: string;
-  address: string;
+  state_province: string;
+  residential_address: string;
   referred_by: string;
   notes: string;
   created_at: string;
 }
 
 export const insertCustomerSchema = z.object({
-  company_name: z.string().min(1, "Company name is required"),
+  company_name: z.string().optional().default(""),
   individual_name: z.string().min(1, "Individual name is required"),
   email: z.string().email("Valid email is required"),
   phone: z.string().min(1, "Phone number is required"),
   country: z.string().optional().default(""),
-  state: z.string().optional().default(""),
-  address: z.string().optional().default(""),
+  state_province: z.string().optional().default(""),
+  residential_address: z.string().optional().default(""),
   referred_by: z.string().optional().default(""),
   notes: z.string().optional().default(""),
 });

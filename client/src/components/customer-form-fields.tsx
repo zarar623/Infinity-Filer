@@ -9,8 +9,8 @@ interface CustomerFormData {
   email: string;
   phone: string;
   country: string;
-  state: string;
-  address: string;
+  state_province: string;
+  residential_address: string;
   referred_by: string;
   notes: string;
 }
@@ -72,11 +72,12 @@ export default function CustomerFormFields({ form, onChange, testIdPrefix = "cus
 
   const handleCountrySelect = (name: string) => {
     const country = countries.find(c => c.name === name);
-    onChange({ ...form, country: name });
     if (country) {
       setSelectedDialCode(country.dialCode);
       const newPhone = buildPhone(country.dialCode, localNumber);
       onChange({ ...form, country: name, phone: newPhone });
+    } else {
+      onChange({ ...form, country: name });
     }
     setCountrySearch("");
     setShowCountryDropdown(false);
@@ -99,7 +100,7 @@ export default function CustomerFormFields({ form, onChange, testIdPrefix = "cus
   return (
     <div className="space-y-4">
       <div>
-        <Label>Company Name *</Label>
+        <Label>Company Name</Label>
         <Input
           value={form.company_name}
           onChange={(e) => onChange({ ...form, company_name: e.target.value })}
@@ -168,40 +169,48 @@ export default function CustomerFormFields({ form, onChange, testIdPrefix = "cus
         <Label>Personal Contact Number *</Label>
         <div className="flex gap-2">
           <div className="relative w-[180px] shrink-0">
-            <Input
-              value={showPhoneDropdown ? phoneCodeSearch : selectedDialCode || "Code"}
-              onChange={(e) => {
-                setPhoneCodeSearch(e.target.value);
-                if (!showPhoneDropdown) setShowPhoneDropdown(true);
-              }}
-              onFocus={() => {
-                setShowPhoneDropdown(true);
-                setPhoneCodeSearch("");
-              }}
-              placeholder="Country code..."
-              className="text-sm"
-            />
-            {showPhoneDropdown && (
-              <div className="absolute z-50 w-[280px] mt-1 max-h-48 overflow-y-auto bg-popover border rounded-md shadow-lg">
-                {filteredPhoneCodes.length === 0 ? (
-                  <div className="p-2 text-sm text-muted-foreground">No codes found</div>
-                ) : (
-                  filteredPhoneCodes.map(c => (
-                    <button
-                      key={c.code + c.dialCode}
-                      type="button"
-                      className="w-full text-left px-3 py-2 text-sm hover:bg-accent cursor-pointer"
-                      onClick={() => handlePhoneCodeSelect(c.dialCode)}
-                    >
-                      <span className="font-medium">{c.dialCode}</span>
-                      <span className="ml-2 text-muted-foreground">{c.name}</span>
-                    </button>
-                  ))
-                )}
+            {selectedDialCode ? (
+              <div className="flex h-10 items-center rounded-md border bg-muted px-3 text-sm font-medium cursor-default">
+                {selectedDialCode}
               </div>
-            )}
-            {showPhoneDropdown && (
-              <div className="fixed inset-0 z-40" onClick={() => { setShowPhoneDropdown(false); setPhoneCodeSearch(""); }} />
+            ) : (
+              <>
+                <Input
+                  value={showPhoneDropdown ? phoneCodeSearch : ""}
+                  onChange={(e) => {
+                    setPhoneCodeSearch(e.target.value);
+                    if (!showPhoneDropdown) setShowPhoneDropdown(true);
+                  }}
+                  onFocus={() => {
+                    setShowPhoneDropdown(true);
+                    setPhoneCodeSearch("");
+                  }}
+                  placeholder="Country code"
+                  className="text-sm"
+                />
+                {showPhoneDropdown && (
+                  <div className="absolute z-50 w-[280px] mt-1 max-h-48 overflow-y-auto bg-popover border rounded-md shadow-lg">
+                    {filteredPhoneCodes.length === 0 ? (
+                      <div className="p-2 text-sm text-muted-foreground">No codes found</div>
+                    ) : (
+                      filteredPhoneCodes.map(c => (
+                        <button
+                          key={c.code + c.dialCode}
+                          type="button"
+                          className="w-full text-left px-3 py-2 text-sm hover:bg-accent cursor-pointer"
+                          onClick={() => handlePhoneCodeSelect(c.dialCode)}
+                        >
+                          <span className="font-medium">{c.dialCode}</span>
+                          <span className="ml-2 text-muted-foreground">{c.name}</span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+                {showPhoneDropdown && (
+                  <div className="fixed inset-0 z-40" onClick={() => { setShowPhoneDropdown(false); setPhoneCodeSearch(""); }} />
+                )}
+              </>
             )}
           </div>
           <Input
@@ -218,20 +227,20 @@ export default function CustomerFormFields({ form, onChange, testIdPrefix = "cus
       </div>
 
       <div>
-        <Label>State</Label>
+        <Label>State/Province</Label>
         <Input
-          value={form.state}
-          onChange={(e) => onChange({ ...form, state: e.target.value })}
-          data-testid={`input-${testIdPrefix}-state`}
+          value={form.state_province}
+          onChange={(e) => onChange({ ...form, state_province: e.target.value })}
+          data-testid={`input-${testIdPrefix}-state_province`}
         />
       </div>
 
       <div>
-        <Label>Address</Label>
+        <Label>Residential Address</Label>
         <Input
-          value={form.address}
-          onChange={(e) => onChange({ ...form, address: e.target.value })}
-          data-testid={`input-${testIdPrefix}-address`}
+          value={form.residential_address}
+          onChange={(e) => onChange({ ...form, residential_address: e.target.value })}
+          data-testid={`input-${testIdPrefix}-residential_address`}
         />
       </div>
 

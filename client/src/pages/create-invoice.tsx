@@ -59,7 +59,7 @@ export default function CreateInvoice() {
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
   const [newCustomerForm, setNewCustomerForm] = useState({
     company_name: "", individual_name: "", email: "", phone: "",
-    country: "", state: "", address: "", referred_by: "", notes: "",
+    country: "", state_province: "", residential_address: "", referred_by: "", notes: "",
   });
 
   const newCustomerMutation = useMutation({
@@ -71,7 +71,7 @@ export default function CreateInvoice() {
       queryClient.invalidateQueries({ queryKey: ["/api/customers"] });
       setSelectedCustomer(data);
       setNewCustomerOpen(false);
-      setNewCustomerForm({ company_name: "", individual_name: "", email: "", phone: "", country: "", state: "", address: "", referred_by: "", notes: "" });
+      setNewCustomerForm({ company_name: "", individual_name: "", email: "", phone: "", country: "", state_province: "", residential_address: "", referred_by: "", notes: "" });
       toast({ title: "Customer created and selected" });
     },
     onError: (e) => toast({ title: "Error", description: e.message, variant: "destructive" }),
@@ -289,7 +289,7 @@ export default function CreateInvoice() {
               <CustomerFormFields form={newCustomerForm} onChange={setNewCustomerForm} testIdPrefix="new-customer" />
               <Button
                 onClick={() => newCustomerMutation.mutate(newCustomerForm)}
-                disabled={newCustomerMutation.isPending || !newCustomerForm.company_name || !newCustomerForm.individual_name || !newCustomerForm.email || !newCustomerForm.phone}
+                disabled={newCustomerMutation.isPending || !newCustomerForm.individual_name || !newCustomerForm.email || !newCustomerForm.phone}
                 className="w-full"
               >
                 {newCustomerMutation.isPending ? "Saving..." : "Save & Select Customer"}

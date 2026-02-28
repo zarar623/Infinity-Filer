@@ -22,8 +22,8 @@ export async function runMigrations() {
         email TEXT NOT NULL DEFAULT '',
         phone TEXT NOT NULL DEFAULT '',
         country TEXT DEFAULT '',
-        state TEXT DEFAULT '',
-        address TEXT DEFAULT '',
+        state_province TEXT DEFAULT '',
+        residential_address TEXT DEFAULT '',
         referred_by TEXT DEFAULT '',
         notes TEXT DEFAULT '',
         created_at TIMESTAMPTZ DEFAULT NOW()
@@ -239,6 +239,18 @@ export async function runMigrations() {
 
     await client.query(`
       ALTER TABLE order_documents ADD COLUMN IF NOT EXISTS document_name TEXT DEFAULT '';
+    `);
+
+    await client.query(`
+      DO $$
+      BEGIN
+        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='customers' AND column_name='state') THEN
+          ALTER TABLE customers RENAME COLUMN state TO state_province;
+        END IF;
+        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='customers' AND column_name='address') THEN
+          ALTER TABLE customers RENAME COLUMN address TO residential_address;
+        END IF;
+      END $$;
     `);
 
     console.log("All tables created successfully");

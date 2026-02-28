@@ -15,6 +15,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Switch } from "@/components/ui/switch";
 import { Plus, Trash2, ArrowLeft, Package, Search, UserPlus, Save } from "lucide-react";
 import type { Customer, Service, BundlePackage, BundleItem, Invoice, InvoiceItem, CompanySettings } from "@shared/schema";
+import CustomerFormFields from "@/components/customer-form-fields";
 
 const STATE_SPECIFIC_CATEGORIES = ["LLC Formation", "C-Corp Formation"];
 
@@ -64,7 +65,7 @@ export default function EditInvoice() {
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
   const [newCustomerForm, setNewCustomerForm] = useState({
     company_name: "", individual_name: "", email: "", phone: "",
-    country: "", state: "", address: "", referred_by: "", notes: "",
+    country: "", state_province: "", residential_address: "", referred_by: "", notes: "",
   });
 
   useEffect(() => {
@@ -105,7 +106,7 @@ export default function EditInvoice() {
       queryClient.invalidateQueries({ queryKey: ["/api/customers"] });
       setSelectedCustomer(data);
       setNewCustomerOpen(false);
-      setNewCustomerForm({ company_name: "", individual_name: "", email: "", phone: "", country: "", state: "", address: "", referred_by: "", notes: "" });
+      setNewCustomerForm({ company_name: "", individual_name: "", email: "", phone: "", country: "", state_province: "", residential_address: "", referred_by: "", notes: "" });
       toast({ title: "Customer created and selected" });
     },
     onError: (e) => toast({ title: "Error", description: e.message, variant: "destructive" }),
@@ -317,42 +318,14 @@ export default function EditInvoice() {
           <Dialog open={newCustomerOpen} onOpenChange={setNewCustomerOpen}>
             <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
               <DialogHeader><DialogTitle>Add New Customer</DialogTitle></DialogHeader>
-              <div className="space-y-4">
-                {[
-                  { key: "company_name", label: "Company Name *" },
-                  { key: "individual_name", label: "Individual Name *" },
-                  { key: "email", label: "Email *" },
-                  { key: "phone", label: "Phone *" },
-                  { key: "country", label: "Country" },
-                  { key: "state", label: "State" },
-                  { key: "address", label: "Address" },
-                  { key: "referred_by", label: "Referred By" },
-                ].map(({ key, label }) => (
-                  <div key={key}>
-                    <Label>{label}</Label>
-                    <Input
-                      value={(newCustomerForm as any)[key]}
-                      onChange={(e) => setNewCustomerForm({ ...newCustomerForm, [key]: e.target.value })}
-                    />
-                  </div>
-                ))}
-                <div>
-                  <Label>Notes</Label>
-                  <textarea
-                    className="w-full rounded-md border p-2 text-sm bg-background"
-                    rows={3}
-                    value={newCustomerForm.notes}
-                    onChange={(e) => setNewCustomerForm({ ...newCustomerForm, notes: e.target.value })}
-                  />
-                </div>
+              <CustomerFormFields form={newCustomerForm} onChange={setNewCustomerForm} testIdPrefix="edit-new-customer" />
                 <Button
                   onClick={() => newCustomerMutation.mutate(newCustomerForm)}
-                  disabled={newCustomerMutation.isPending || !newCustomerForm.company_name || !newCustomerForm.individual_name || !newCustomerForm.email || !newCustomerForm.phone}
+                  disabled={newCustomerMutation.isPending || !newCustomerForm.individual_name || !newCustomerForm.email || !newCustomerForm.phone}
                   className="w-full"
                 >
                   {newCustomerMutation.isPending ? "Saving..." : "Save & Select Customer"}
                 </Button>
-              </div>
             </DialogContent>
           </Dialog>
 

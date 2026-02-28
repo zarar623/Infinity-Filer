@@ -13,7 +13,7 @@ import { Plus, Search, Trash2 } from "lucide-react";
 import type { Customer } from "@shared/schema";
 import CustomerFormFields from "@/components/customer-form-fields";
 
-const emptyForm = { company_name: "", individual_name: "", email: "", phone: "", country: "", state: "", address: "", referred_by: "", notes: "" };
+const emptyForm = { company_name: "", individual_name: "", email: "", phone: "", country: "", state_province: "", residential_address: "", referred_by: "", notes: "" };
 
 export default function Customers() {
   const { toast } = useToast();
@@ -68,7 +68,7 @@ export default function Customers() {
             <CustomerFormFields form={form} onChange={setForm} testIdPrefix="customer" />
             <Button
               onClick={() => createMutation.mutate(form)}
-              disabled={createMutation.isPending || !form.company_name || !form.individual_name || !form.email || !form.phone}
+              disabled={createMutation.isPending || !form.individual_name || !form.email || !form.phone}
               className="w-full"
               data-testid="button-save-customer"
             >

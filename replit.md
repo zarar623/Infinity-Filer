@@ -32,6 +32,15 @@ shared/
   schema.ts     Shared TypeScript types and Zod schemas
 ```
 
+## Customer Schema Notes
+
+- Customer `state` column renamed to `state_province` (label: "State/Province")
+- Customer `address` column renamed to `residential_address` (label: "Residential Address")
+- `company_name` is optional for customers
+- Phone numbers stored as `{dialCode} {localNumber}` (e.g., "+92 3203682461")
+- Shared `CustomerFormFields` component (`client/src/components/customer-form-fields.tsx`) used across Customers page, Create Invoice, and Edit Invoice dialogs
+- Country data with dial codes and phone formats in `client/src/lib/countries.ts`
+
 ## Key Features
 
 - Dashboard with stats (customers, orders, invoices, revenue)

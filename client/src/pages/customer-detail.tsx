@@ -35,8 +35,8 @@ export default function CustomerDetail() {
             <div><p className="text-xs text-muted-foreground">Individual Name</p><p className="text-sm font-medium">{customer.individual_name}</p></div>
             <div className="flex items-center gap-2"><Mail className="h-4 w-4 text-muted-foreground" /><p className="text-sm">{customer.email}</p></div>
             <div className="flex items-center gap-2"><Phone className="h-4 w-4 text-muted-foreground" /><p className="text-sm">{customer.phone}</p></div>
-            {customer.address && <div className="flex items-center gap-2"><MapPin className="h-4 w-4 text-muted-foreground" /><p className="text-sm">{customer.address}</p></div>}
-            {customer.state && <div><p className="text-xs text-muted-foreground">State</p><p className="text-sm">{customer.state}</p></div>}
+            {customer.residential_address && <div className="flex items-center gap-2"><MapPin className="h-4 w-4 text-muted-foreground" /><p className="text-sm">{customer.residential_address}</p></div>}
+            {customer.state_province && <div><p className="text-xs text-muted-foreground">State/Province</p><p className="text-sm">{customer.state_province}</p></div>}
             {customer.country && <div><p className="text-xs text-muted-foreground">Country</p><p className="text-sm">{customer.country}</p></div>}
             {customer.referred_by && <div><p className="text-xs text-muted-foreground">Referred By</p><Badge variant="secondary">{customer.referred_by}</Badge></div>}
             {customer.notes && <div><p className="text-xs text-muted-foreground">Notes</p><p className="text-sm">{customer.notes}</p></div>}

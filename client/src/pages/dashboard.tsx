@@ -36,7 +36,7 @@ export default function Dashboard() {
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
-      const res = await fetch("/api/dashboard/refresh", { method: "POST" });
+      const res = await fetch("/api/refresh-database");
       if (!res.ok) throw new Error("Refresh failed");
       const data = await res.json();
       queryClient.setQueryData(["/api/dashboard"], data.stats);

@@ -34,7 +34,7 @@ export async function registerRoutes(
     } catch (e) { res.status(500).json({ message: (e as Error).message }); }
   });
 
-  app.post("/api/dashboard/refresh", async (_req, res) => {
+  app.get("/api/refresh-database", async (_req, res) => {
     try {
       const overdueCount = await storage.markOverdueInvoices();
       const stats = await storage.getDashboardStats();

@@ -28,6 +28,7 @@ export async function registerRoutes(
 
   app.get("/api/dashboard", async (_req, res) => {
     try {
+      await storage.markOverdueInvoices();
       const stats = await storage.getDashboardStats();
       res.json(stats);
     } catch (e) { res.status(500).json({ message: (e as Error).message }); }
@@ -171,6 +172,7 @@ export async function registerRoutes(
 
   app.get("/api/invoices", async (_req, res) => {
     try {
+      await storage.markOverdueInvoices();
       const data = await storage.getInvoices();
       res.json(data);
     } catch (e) { res.status(500).json({ message: (e as Error).message }); }

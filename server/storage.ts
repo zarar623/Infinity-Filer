@@ -59,6 +59,7 @@ export interface IStorage {
   updateCompanySettings(data: Partial<CompanySettings>): Promise<CompanySettings | null>;
 
   getDashboardStats(): Promise<any>;
+  markOverdueInvoices(): Promise<number>;
 }
 
 function generateInvoiceNumber(): string {
@@ -411,6 +412,42 @@ export class SupabaseStorage implements IStorage {
       recentOrders: allOrders.slice(0, 5),
       recentInvoices: allInvoices.slice(0, 5),
     };
+  }
+
+  async markOverdueInvoices(): Promise<number> {
+    const utcNow = Date.now();
+    const pkOffsetMs = 5 * 60 * 60 * 1000;
+    const pkNow = new Date(utcNow + pkOffsetMs);
+    const todayStr = pkNow.getUTCFullYear() + "-" +
+      String(pkNow.getUTCMonth() + 1).padStart(2, "0") + "-" +
+      String(pkNow.getUTCDate()).padStart(2, "0");
+
+    const { data: pendingInvoices, error: fetchErr } = await supabase
+      .from("invoices")
+      .select("id, due_date")
+      .eq("status", "pending")
+      .neq("due_date", "")
+      .not("due_date", "is", null);
+
+    if (fetchErr || !pendingInvoices || pendingInvoices.length === 0) return 0;
+
+    const overdueIds = pendingInvoices
+      .filter((inv: any) => {
+        if (!inv.due_date) return false;
+        const dueDateStr = String(inv.due_date).slice(0, 10);
+        return dueDateStr < todayStr;
+      })
+      .map((inv: any) => inv.id);
+
+    if (overdueIds.length === 0) return 0;
+
+    const { error: updateErr } = await supabase
+      .from("invoices")
+      .update({ status: "overdue" })
+      .in("id", overdueIds);
+
+    if (updateErr) throw updateErr;
+    return overdueIds.length;
   }
 }
 

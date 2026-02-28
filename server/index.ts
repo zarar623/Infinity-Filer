@@ -2,6 +2,7 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
+import { storage } from "./storage";
 
 const app = express();
 const httpServer = createServer(app);
@@ -96,8 +97,24 @@ app.use((req, res, next) => {
       host: "0.0.0.0",
       reusePort: true,
     },
-    () => {
+    async () => {
       log(`serving on port ${port}`);
+
+      try {
+        const count = await storage.markOverdueInvoices();
+        if (count > 0) log(`Marked ${count} invoice(s) as overdue on startup`);
+      } catch (e) {
+        console.error("Overdue check on startup failed:", e);
+      }
+
+      setInterval(async () => {
+        try {
+          const count = await storage.markOverdueInvoices();
+          if (count > 0) log(`Marked ${count} invoice(s) as overdue`);
+        } catch (e) {
+          console.error("Periodic overdue check failed:", e);
+        }
+      }, 15 * 60 * 1000);
     },
   );
 })();

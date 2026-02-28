@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { countries } from "@/lib/countries";
@@ -23,9 +23,30 @@ interface CustomerFormFieldsProps {
 
 function parsePhoneParts(phone: string): { dialCode: string; localNumber: string } {
   if (!phone) return { dialCode: "", localNumber: "" };
-  const match = phone.match(/^(\+\d{1,4})\s*(.*)/);
+  const match = phone.match(/^(\+[\d-]+)\s+(.*)/);
   if (match) return { dialCode: match[1], localNumber: match[2] };
+  const codeOnly = phone.match(/^(\+[\d-]+)$/);
+  if (codeOnly) return { dialCode: codeOnly[1], localNumber: "" };
   return { dialCode: "", localNumber: phone };
+}
+
+function getLocalPlaceholder(format: string, dialCode: string): string {
+  if (!format || !dialCode) return "Phone number";
+  const cleanDial = dialCode.replace(/-/g, " ");
+  let afterCode = format;
+  if (afterCode.startsWith(cleanDial)) {
+    afterCode = afterCode.slice(cleanDial.length).trim();
+  } else {
+    const parts = afterCode.split(" ");
+    const dialParts = cleanDial.split(" ");
+    afterCode = parts.slice(dialParts.length).join(" ");
+  }
+  return afterCode || "Phone number";
+}
+
+function getExpectedDigitCount(format: string, dialCode: string): number {
+  const placeholder = getLocalPlaceholder(format, dialCode);
+  return (placeholder.match(/X/g) || []).length;
 }
 
 export default function CustomerFormFields({ form, onChange, testIdPrefix = "customer" }: CustomerFormFieldsProps) {
@@ -34,7 +55,12 @@ export default function CustomerFormFields({ form, onChange, testIdPrefix = "cus
   const [showCountryDropdown, setShowCountryDropdown] = useState(false);
   const [showPhoneDropdown, setShowPhoneDropdown] = useState(false);
 
-  const [selectedDialCode, setSelectedDialCode] = useState(() => parsePhoneParts(form.phone).dialCode);
+  const { dialCode: selectedDialCode, localNumber } = parsePhoneParts(form.phone);
+
+  const selectedCountryInfo = useMemo(() => {
+    if (!selectedDialCode) return null;
+    return countries.find(c => c.dialCode === selectedDialCode) || null;
+  }, [selectedDialCode]);
 
   const filteredCountries = useMemo(() => {
     const s = countrySearch.toLowerCase();
@@ -50,17 +76,9 @@ export default function CustomerFormFields({ form, onChange, testIdPrefix = "cus
     );
   }, [phoneCodeSearch]);
 
-  const selectedCountryFormat = useMemo(() => {
-    if (!selectedDialCode) return "";
-    const c = countries.find(c => c.dialCode === selectedDialCode);
-    return c ? c.format : "";
-  }, [selectedDialCode]);
-
   const handleCountrySelect = (name: string) => {
     const country = countries.find(c => c.name === name);
     if (country) {
-      setSelectedDialCode(country.dialCode);
-      const { localNumber } = parsePhoneParts(form.phone);
       const newPhone = localNumber ? `${country.dialCode} ${localNumber}` : country.dialCode;
       onChange({ ...form, country: name, phone: newPhone });
     } else {
@@ -71,13 +89,26 @@ export default function CustomerFormFields({ form, onChange, testIdPrefix = "cus
   };
 
   const handlePhoneCodeSelect = (dialCode: string) => {
-    setSelectedDialCode(dialCode);
-    const { localNumber } = parsePhoneParts(form.phone);
     const newPhone = localNumber ? `${dialCode} ${localNumber}` : dialCode;
     onChange({ ...form, phone: newPhone });
     setPhoneCodeSearch("");
     setShowPhoneDropdown(false);
   };
+
+  const handleLocalNumberChange = (value: string) => {
+    const digitsOnly = value.replace(/[^\d]/g, "");
+    if (selectedCountryInfo) {
+      const maxDigits = getExpectedDigitCount(selectedCountryInfo.format, selectedDialCode);
+      const trimmed = maxDigits > 0 ? digitsOnly.slice(0, maxDigits) : digitsOnly;
+      onChange({ ...form, phone: `${selectedDialCode} ${trimmed}` });
+    } else {
+      onChange({ ...form, phone: digitsOnly });
+    }
+  };
+
+  const localPlaceholder = selectedCountryInfo
+    ? getLocalPlaceholder(selectedCountryInfo.format, selectedDialCode)
+    : "Phone number";
 
   return (
     <div className="space-y-4">
@@ -150,9 +181,9 @@ export default function CustomerFormFields({ form, onChange, testIdPrefix = "cus
       <div className="relative">
         <Label>Personal Contact Number *</Label>
         <div className="flex gap-2">
-          <div className="relative w-[180px] shrink-0">
+          <div className="relative w-[220px] shrink-0">
             <Input
-              value={showPhoneDropdown ? phoneCodeSearch : selectedDialCode || ""}
+              value={showPhoneDropdown ? phoneCodeSearch : (selectedCountryInfo ? `${selectedDialCode} ${selectedCountryInfo.name}` : selectedDialCode || "")}
               onChange={(e) => {
                 setPhoneCodeSearch(e.target.value);
                 if (!showPhoneDropdown) setShowPhoneDropdown(true);
@@ -165,7 +196,7 @@ export default function CustomerFormFields({ form, onChange, testIdPrefix = "cus
               className="text-sm"
             />
             {showPhoneDropdown && (
-              <div className="absolute z-50 w-[280px] mt-1 max-h-48 overflow-y-auto bg-popover border rounded-md shadow-lg">
+              <div className="absolute z-50 w-[320px] mt-1 max-h-48 overflow-y-auto bg-popover border rounded-md shadow-lg">
                 {filteredPhoneCodes.length === 0 ? (
                   <div className="p-2 text-sm text-muted-foreground">No codes found</div>
                 ) : (
@@ -187,16 +218,37 @@ export default function CustomerFormFields({ form, onChange, testIdPrefix = "cus
               <div className="fixed inset-0 z-40" onClick={() => { setShowPhoneDropdown(false); setPhoneCodeSearch(""); }} />
             )}
           </div>
-          <Input
-            className="flex-1"
-            value={form.phone}
-            onChange={(e) => onChange({ ...form, phone: e.target.value })}
-            placeholder={selectedCountryFormat || "Phone number"}
-            data-testid={`input-${testIdPrefix}-phone`}
-          />
+          <div className="flex-1 flex items-center">
+            {selectedDialCode ? (
+              <div className="flex h-10 w-full rounded-md border bg-background text-sm overflow-hidden">
+                <span className="flex items-center px-3 bg-muted border-r font-medium text-muted-foreground select-none shrink-0">
+                  {selectedDialCode}
+                </span>
+                <input
+                  className="flex-1 px-3 py-2 bg-transparent outline-none"
+                  value={localNumber}
+                  onChange={(e) => handleLocalNumberChange(e.target.value)}
+                  placeholder={localPlaceholder.replace(/X/g, "0")}
+                  data-testid={`input-${testIdPrefix}-phone`}
+                />
+              </div>
+            ) : (
+              <Input
+                value={form.phone}
+                onChange={(e) => onChange({ ...form, phone: e.target.value })}
+                placeholder="Phone number"
+                data-testid={`input-${testIdPrefix}-phone`}
+              />
+            )}
+          </div>
         </div>
-        {selectedCountryFormat && (
-          <p className="text-xs text-muted-foreground mt-1">Format: {selectedCountryFormat}</p>
+        {selectedCountryInfo && (
+          <p className="text-xs text-muted-foreground mt-1">
+            Format: {selectedCountryInfo.format}
+            {getExpectedDigitCount(selectedCountryInfo.format, selectedDialCode) > 0 && (
+              <span className="ml-2">({getExpectedDigitCount(selectedCountryInfo.format, selectedDialCode)} digits)</span>
+            )}
+          </p>
         )}
       </div>
 

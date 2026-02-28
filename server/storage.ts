@@ -257,10 +257,27 @@ export class SupabaseStorage implements IStorage {
     }
   }
 
-  async getOrders(): Promise<Order[]> {
-    const { data, error } = await supabase.from("orders").select("*").order("created_at", { ascending: false });
+  async getOrders(): Promise<any[]> {
+    const { data: orders, error } = await supabase.from("orders").select("*").order("created_at", { ascending: false });
     if (error) throw error;
-    return data || [];
+    if (!orders || orders.length === 0) return [];
+
+    const invoiceIds = [...new Set(orders.map(o => o.invoice_id).filter(Boolean))];
+    let invoiceMap: Record<number, string> = {};
+    if (invoiceIds.length > 0) {
+      const { data: invoices } = await supabase
+        .from("invoices")
+        .select("id, status")
+        .in("id", invoiceIds);
+      if (invoices) {
+        invoiceMap = Object.fromEntries(invoices.map((inv: any) => [inv.id, inv.status]));
+      }
+    }
+
+    return orders.map(order => ({
+      ...order,
+      invoice_status: invoiceMap[order.invoice_id] || "unknown",
+    }));
   }
 
   async getOrder(id: number): Promise<Order | null> {

@@ -1,62 +1,200 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Search, Eye } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Search, Eye, X, Filter } from "lucide-react";
 import type { Order } from "@shared/schema";
+
+type OrderWithInvoice = Order & { invoice_status: string };
+
+function OrderStatusBadge({ status }: { status: string }) {
+  const map: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
+    completed: "default",
+    "in-progress": "outline",
+    pending: "secondary",
+    cancelled: "destructive",
+  };
+  return <Badge variant={map[status] || "secondary"}>{status}</Badge>;
+}
+
+function InvoiceStatusBadge({ status }: { status: string }) {
+  const colors: Record<string, string> = {
+    paid: "bg-emerald-100 text-emerald-800 border-emerald-200",
+    pending: "bg-yellow-100 text-yellow-800 border-yellow-200",
+    overdue: "bg-red-100 text-red-800 border-red-200",
+    cancelled: "bg-gray-100 text-gray-600 border-gray-200",
+    unknown: "bg-gray-100 text-gray-500 border-gray-200",
+  };
+  return (
+    <span className={`inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded-full border ${colors[status] || colors.unknown}`}>
+      Inv: {status}
+    </span>
+  );
+}
 
 export default function Orders() {
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const { data: orders = [], isLoading } = useQuery<Order[]>({ queryKey: ["/api/orders"] });
+  const [orderStatus, setOrderStatus] = useState("all");
+  const [invoiceStatus, setInvoiceStatus] = useState("all");
+  const [referralFilter, setReferralFilter] = useState("all");
+  const [serviceFilter, setServiceFilter] = useState("all");
+  const [stateFilter, setStateFilter] = useState("all");
 
-  const filtered = orders.filter(o => {
-    const s = search.toLowerCase();
-    const matchesSearch = o.order_number.toLowerCase().includes(s) ||
-      o.customer_name.toLowerCase().includes(s) ||
-      o.company_name.toLowerCase().includes(s) ||
-      o.service_type.toLowerCase().includes(s) ||
-      o.state.toLowerCase().includes(s) ||
-      (o.referral_name && o.referral_name.toLowerCase().includes(s));
-    const matchesStatus = statusFilter === "all" || o.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
+  const { data: orders = [], isLoading } = useQuery<OrderWithInvoice[]>({ queryKey: ["/api/orders"] });
 
-  const statusBadge = (status: string) => {
-    const map: Record<string, "default" | "secondary" | "destructive"> = {
-      completed: "default", pending: "secondary", "in-progress": "secondary", cancelled: "destructive"
-    };
-    return map[status] || "secondary";
+  const referrals = useMemo(() => {
+    const set = new Set(orders.map(o => o.referral_name).filter(Boolean));
+    return Array.from(set).sort();
+  }, [orders]);
+
+  const services = useMemo(() => {
+    const set = new Set(orders.map(o => o.service_type).filter(Boolean));
+    return Array.from(set).sort();
+  }, [orders]);
+
+  const states = useMemo(() => {
+    const set = new Set(orders.map(o => o.state).filter(s => s && s.trim()));
+    return Array.from(set).sort();
+  }, [orders]);
+
+  const activeFilterCount = [orderStatus, invoiceStatus, referralFilter, serviceFilter, stateFilter]
+    .filter(f => f !== "all").length + (search ? 1 : 0);
+
+  const clearFilters = () => {
+    setSearch("");
+    setOrderStatus("all");
+    setInvoiceStatus("all");
+    setReferralFilter("all");
+    setServiceFilter("all");
+    setStateFilter("all");
   };
 
-  return (
-    <div className="p-6 space-y-6">
-      <h1 className="text-2xl font-bold" data-testid="text-orders-title">Orders</h1>
+  const filtered = useMemo(() => {
+    return orders.filter(o => {
+      const s = search.toLowerCase();
+      const matchesSearch = !s || 
+        o.order_number.toLowerCase().includes(s) ||
+        o.customer_name.toLowerCase().includes(s) ||
+        o.company_name.toLowerCase().includes(s) ||
+        o.service_type.toLowerCase().includes(s) ||
+        o.state.toLowerCase().includes(s) ||
+        o.invoice_number?.toLowerCase().includes(s) ||
+        (o.referral_name && o.referral_name.toLowerCase().includes(s));
+      const matchesOrderStatus = orderStatus === "all" || o.status === orderStatus;
+      const matchesInvoiceStatus = invoiceStatus === "all" || o.invoice_status === invoiceStatus;
+      const matchesReferral = referralFilter === "all" || o.referral_name === referralFilter;
+      const matchesService = serviceFilter === "all" || o.service_type === serviceFilter;
+      const matchesState = stateFilter === "all" || o.state === stateFilter;
+      return matchesSearch && matchesOrderStatus && matchesInvoiceStatus && matchesReferral && matchesService && matchesState;
+    });
+  }, [orders, search, orderStatus, invoiceStatus, referralFilter, serviceFilter, stateFilter]);
 
-      <div className="flex items-center gap-3 flex-wrap">
-        <div className="relative flex-1 min-w-[200px]">
+  return (
+    <div className="p-6 space-y-4">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold" data-testid="text-orders-title">Orders</h1>
+        {activeFilterCount > 0 && (
+          <Button variant="ghost" size="sm" onClick={clearFilters} className="text-muted-foreground">
+            <X className="h-4 w-4 mr-1" /> Clear {activeFilterCount} filter{activeFilterCount > 1 ? "s" : ""}
+          </Button>
+        )}
+      </div>
+
+      <div className="space-y-3">
+        <div className="relative">
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input className="pl-10" placeholder="Search orders by name, company, service, state, referral..." value={search} onChange={(e) => setSearch(e.target.value)} data-testid="input-search-orders" />
+          <Input
+            className="pl-10"
+            placeholder="Search by order#, invoice#, name, company, service, state, referral..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
         </div>
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-[150px]" data-testid="select-order-status"><SelectValue placeholder="Status" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Status</SelectItem>
-            <SelectItem value="pending">Pending</SelectItem>
-            <SelectItem value="in-progress">In Progress</SelectItem>
-            <SelectItem value="completed">Completed</SelectItem>
-            <SelectItem value="cancelled">Cancelled</SelectItem>
-          </SelectContent>
-        </Select>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <Filter className="h-4 w-4 text-muted-foreground" />
+
+          <Select value={orderStatus} onValueChange={setOrderStatus}>
+            <SelectTrigger className="w-[155px] h-9 text-sm">
+              <SelectValue placeholder="Order Status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Order Status</SelectItem>
+              <SelectItem value="pending">Pending</SelectItem>
+              <SelectItem value="in-progress">In Progress</SelectItem>
+              <SelectItem value="completed">Completed</SelectItem>
+              <SelectItem value="cancelled">Cancelled</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select value={invoiceStatus} onValueChange={setInvoiceStatus}>
+            <SelectTrigger className="w-[165px] h-9 text-sm">
+              <SelectValue placeholder="Invoice Status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Invoice Status</SelectItem>
+              <SelectItem value="paid">Paid</SelectItem>
+              <SelectItem value="pending">Pending</SelectItem>
+              <SelectItem value="overdue">Overdue</SelectItem>
+              <SelectItem value="cancelled">Cancelled</SelectItem>
+            </SelectContent>
+          </Select>
+
+          {referrals.length > 0 && (
+            <Select value={referralFilter} onValueChange={setReferralFilter}>
+              <SelectTrigger className="w-[155px] h-9 text-sm">
+                <SelectValue placeholder="Referral" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Referrals</SelectItem>
+                {referrals.map(r => (
+                  <SelectItem key={r} value={r}>{r}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+
+          {services.length > 1 && (
+            <Select value={serviceFilter} onValueChange={setServiceFilter}>
+              <SelectTrigger className="w-[180px] h-9 text-sm">
+                <SelectValue placeholder="Service" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Services</SelectItem>
+                {services.map(s => (
+                  <SelectItem key={s} value={s}>{s.length > 30 ? s.slice(0, 30) + "..." : s}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+
+          {states.length > 0 && (
+            <Select value={stateFilter} onValueChange={setStateFilter}>
+              <SelectTrigger className="w-[150px] h-9 text-sm">
+                <SelectValue placeholder="State" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All States</SelectItem>
+                {states.map(s => (
+                  <SelectItem key={s} value={s}>{s}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
+      </div>
+
+      <div className="text-xs text-muted-foreground">
+        Showing {filtered.length} of {orders.length} order{orders.length !== 1 ? "s" : ""}
       </div>
 
       {isLoading ? (
-        <div className="space-y-3">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-16" />)}</div>
+        <div className="space-y-3">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-20" />)}</div>
       ) : filtered.length === 0 ? (
         <Card><CardContent className="p-8 text-center text-muted-foreground">No orders found</CardContent></Card>
       ) : (
@@ -68,16 +206,26 @@ export default function Orders() {
                   <div className="flex items-center justify-between gap-4 flex-wrap">
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="font-semibold text-sm" data-testid={`text-order-number-${order.id}`}>{order.order_number}</h3>
-                        <Badge variant={statusBadge(order.status)}>{order.status}</Badge>
+                        <h3 className="font-semibold text-sm">{order.order_number}</h3>
+                        <OrderStatusBadge status={order.status} />
+                        <InvoiceStatusBadge status={order.invoice_status} />
                       </div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="text-sm text-muted-foreground">{order.company_name} - {order.customer_name}</p>
-                        {order.referral_name && <Badge variant="outline" className="text-xs gap-1" data-testid={`badge-referral-${order.id}`}>Ref: {order.referral_name}</Badge>}
+                      <div className="flex items-center gap-2 flex-wrap mt-1">
+                        <p className="text-sm text-foreground">{order.company_name} - {order.customer_name}</p>
+                        {order.referral_name && (
+                          <Badge variant="outline" className="text-xs">Ref: {order.referral_name}</Badge>
+                        )}
                       </div>
-                      <p className="text-xs text-muted-foreground">{order.service_type} {order.state ? `| ${order.state}` : ""} | {new Date(order.created_at).toLocaleDateString()}</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {order.service_type}
+                        {order.state ? ` | ${order.state}` : ""}
+                        {" | "}
+                        {order.invoice_number}
+                        {" | "}
+                        {new Date(order.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                      </p>
                     </div>
-                    <Eye className="h-4 w-4 text-muted-foreground" />
+                    <Eye className="h-4 w-4 text-muted-foreground shrink-0" />
                   </div>
                 </CardContent>
               </Card>

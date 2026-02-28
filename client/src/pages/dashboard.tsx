@@ -1,9 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Users, ShoppingCart, FileText, DollarSign, Bell, Clock, ArrowRight, CheckCircle2 } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import { Users, ShoppingCart, FileText, DollarSign, Bell, Clock, ArrowRight, CheckCircle2, RefreshCw } from "lucide-react";
+import { useState } from "react";
 
 function StatusBadge({ status, type }: { status: string; type: "order" | "invoice" }) {
   if (type === "order") {
@@ -26,6 +29,30 @@ function StatusBadge({ status, type }: { status: string; type: "order" | "invoic
 
 export default function Dashboard() {
   const { data: stats, isLoading } = useQuery<any>({ queryKey: ["/api/dashboard"] });
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      const res = await fetch("/api/dashboard/refresh", { method: "POST" });
+      if (!res.ok) throw new Error("Refresh failed");
+      const data = await res.json();
+      queryClient.setQueryData(["/api/dashboard"], data.stats);
+      queryClient.invalidateQueries({ queryKey: ["/api/invoices"] });
+      toast({
+        title: "Database Refreshed",
+        description: data.overdueCount > 0
+          ? `${data.overdueCount} invoice(s) marked as overdue`
+          : "All data is up to date",
+      });
+    } catch {
+      toast({ title: "Refresh Failed", description: "Could not refresh data", variant: "destructive" });
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -53,7 +80,13 @@ export default function Dashboard() {
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h1 className="text-2xl font-bold" data-testid="text-dashboard-title">Dashboard</h1>
-        <Badge variant="secondary" data-testid="badge-welcome">Welcome to Infinity Filer</Badge>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={handleRefresh} disabled={refreshing}>
+            <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
+            {refreshing ? "Refreshing..." : "Refresh Database"}
+          </Button>
+          <Badge variant="secondary" data-testid="badge-welcome">Welcome to Infinity Filer</Badge>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

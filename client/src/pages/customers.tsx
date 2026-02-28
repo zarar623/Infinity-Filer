@@ -6,19 +6,21 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Plus, Search, Trash2 } from "lucide-react";
 import type { Customer } from "@shared/schema";
+import CustomerFormFields from "@/components/customer-form-fields";
+
+const emptyForm = { company_name: "", individual_name: "", email: "", phone: "", country: "", state: "", address: "", referred_by: "", notes: "" };
 
 export default function Customers() {
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ company_name: "", individual_name: "", email: "", phone: "", country: "", state: "", address: "", referred_by: "", notes: "" });
+  const [form, setForm] = useState({ ...emptyForm });
 
   const { data: customers = [], isLoading } = useQuery<Customer[]>({ queryKey: ["/api/customers"] });
 
@@ -31,7 +33,7 @@ export default function Customers() {
       queryClient.invalidateQueries({ queryKey: ["/api/customers"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       setOpen(false);
-      setForm({ company_name: "", individual_name: "", email: "", phone: "", country: "", state: "", address: "", referred_by: "", notes: "" });
+      setForm({ ...emptyForm });
       toast({ title: "Customer created successfully" });
     },
     onError: (e) => toast({ title: "Error", description: e.message, variant: "destructive" }),
@@ -63,45 +65,15 @@ export default function Customers() {
           </DialogTrigger>
           <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
             <DialogHeader><DialogTitle>Add New Customer</DialogTitle></DialogHeader>
-            <div className="space-y-4">
-              {[
-                { key: "company_name", label: "Company Name *" },
-                { key: "individual_name", label: "Individual Name *" },
-                { key: "email", label: "Email *" },
-                { key: "phone", label: "Phone *" },
-                { key: "country", label: "Country" },
-                { key: "state", label: "State" },
-                { key: "address", label: "Address" },
-                { key: "referred_by", label: "Referred By" },
-              ].map(({ key, label }) => (
-                <div key={key}>
-                  <Label>{label}</Label>
-                  <Input
-                    value={(form as any)[key]}
-                    onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-                    data-testid={`input-customer-${key}`}
-                  />
-                </div>
-              ))}
-              <div>
-                <Label>Notes</Label>
-                <textarea
-                  className="w-full rounded-md border p-2 text-sm bg-background"
-                  rows={3}
-                  value={form.notes}
-                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                  data-testid="input-customer-notes"
-                />
-              </div>
-              <Button
-                onClick={() => createMutation.mutate(form)}
-                disabled={createMutation.isPending || !form.company_name || !form.individual_name || !form.email || !form.phone}
-                className="w-full"
-                data-testid="button-save-customer"
-              >
-                {createMutation.isPending ? "Saving..." : "Save Customer"}
-              </Button>
-            </div>
+            <CustomerFormFields form={form} onChange={setForm} testIdPrefix="customer" />
+            <Button
+              onClick={() => createMutation.mutate(form)}
+              disabled={createMutation.isPending || !form.company_name || !form.individual_name || !form.email || !form.phone}
+              className="w-full"
+              data-testid="button-save-customer"
+            >
+              {createMutation.isPending ? "Saving..." : "Save Customer"}
+            </Button>
           </DialogContent>
         </Dialog>
       </div>

@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRoute, Link } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,8 +10,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { ArrowLeft, Plus, FileText, StickyNote, Calendar, Download, Trash2, Upload, CloudOff, Cloud, Eye } from "lucide-react";
-import type { Order, OrderNote, OrderDocument, Invoice, InvoiceItem } from "@shared/schema";
+import { ArrowLeft, Plus, FileText, StickyNote, Calendar, Download, Trash2, Upload, CloudOff, Cloud, Eye, UserPlus, Search } from "lucide-react";
+import type { Order, OrderNote, OrderDocument, Invoice, InvoiceItem, Customer } from "@shared/schema";
 
 export default function OrderDetail() {
   const [, params] = useRoute("/orders/:id");
@@ -23,6 +23,8 @@ export default function OrderDetail() {
   const [docName, setDocName] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [showCustomerPicker, setShowCustomerPicker] = useState(false);
+  const [customerSearch, setCustomerSearch] = useState("");
 
   const { data: order, isLoading } = useQuery<Order>({ queryKey: [`/api/orders/${id}`], enabled: !!id });
   const { data: notes = [] } = useQuery<OrderNote[]>({ queryKey: [`/api/orders/${id}/notes`], enabled: !!id });
@@ -38,6 +40,20 @@ export default function OrderDetail() {
     queryKey: [`/api/invoices/${order?.invoice_id}/items`],
     enabled: !!order?.invoice_id,
   });
+  const { data: customers = [] } = useQuery<Customer[]>({
+    queryKey: ["/api/customers"],
+    enabled: showCustomerPicker,
+  });
+
+  const filteredCustomers = useMemo(() => {
+    if (!customerSearch) return customers;
+    const s = customerSearch.toLowerCase();
+    return customers.filter(c =>
+      (c.individual_name || "").toLowerCase().includes(s) ||
+      (c.company_name || "").toLowerCase().includes(s) ||
+      (c.email || "").toLowerCase().includes(s)
+    );
+  }, [customers, customerSearch]);
 
   const updateMutation = useMutation({
     mutationFn: async (data: Partial<Order>) => {
@@ -97,8 +113,22 @@ export default function OrderDetail() {
     onError: (e) => toast({ title: "Delete failed", description: (e as Error).message, variant: "destructive" }),
   });
 
+  const handleCustomerSelect = (customer: Customer) => {
+    updateMutation.mutate({
+      customer_id: customer.id,
+      customer_name: customer.individual_name || customer.company_name || "",
+      company_name: customer.company_name || "",
+    } as any);
+    setShowCustomerPicker(false);
+    setCustomerSearch("");
+  };
+
   if (isLoading) return <div className="p-6"><Skeleton className="h-64" /></div>;
   if (!order) return <div className="p-6">Order not found</div>;
+
+  const allServices = invoiceItems.length > 0
+    ? invoiceItems.map(item => item.description).filter(Boolean)
+    : order.service_type ? order.service_type.split(" | ") : [];
 
   return (
     <div className="p-6 space-y-6">
@@ -123,9 +153,68 @@ export default function OrderDetail() {
         <Card className="lg:col-span-1">
           <CardHeader><CardTitle className="text-lg">Order Info</CardTitle></CardHeader>
           <CardContent className="space-y-3">
-            <div><p className="text-xs text-muted-foreground">Company</p><p className="text-sm font-medium">{order.company_name}</p></div>
+            <div>
+              <div className="flex items-center justify-between">
+                <p className="text-xs text-muted-foreground">Company</p>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 text-xs px-2"
+                  onClick={() => setShowCustomerPicker(!showCustomerPicker)}
+                >
+                  <UserPlus className="h-3 w-3 mr-1" />
+                  {showCustomerPicker ? "Cancel" : "Change Customer"}
+                </Button>
+              </div>
+              <p className="text-sm font-medium">{order.company_name}</p>
+            </div>
+
+            {showCustomerPicker && (
+              <div className="border rounded-md p-3 space-y-2 bg-accent/30">
+                <div className="relative">
+                  <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground" />
+                  <Input
+                    className="pl-7 h-8 text-sm"
+                    placeholder="Search customers..."
+                    value={customerSearch}
+                    onChange={(e) => setCustomerSearch(e.target.value)}
+                    autoFocus
+                  />
+                </div>
+                <div className="max-h-40 overflow-y-auto space-y-1">
+                  {filteredCustomers.length === 0 ? (
+                    <p className="text-xs text-muted-foreground p-2">No customers found</p>
+                  ) : (
+                    filteredCustomers.map(c => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        className="w-full text-left px-2 py-1.5 text-sm rounded hover:bg-accent cursor-pointer"
+                        onClick={() => handleCustomerSelect(c)}
+                      >
+                        <span className="font-medium">{c.company_name || c.individual_name}</span>
+                        {c.company_name && <span className="text-muted-foreground ml-1">- {c.individual_name}</span>}
+                        <p className="text-xs text-muted-foreground">{c.email}</p>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
             <div><p className="text-xs text-muted-foreground">Customer</p><p className="text-sm">{order.customer_name}</p></div>
-            <div><p className="text-xs text-muted-foreground">Service</p><p className="text-sm">{order.service_type}</p></div>
+            <div>
+              <p className="text-xs text-muted-foreground">Services ({allServices.length})</p>
+              {allServices.length > 0 ? (
+                <div className="flex flex-wrap gap-1 mt-1">
+                  {allServices.map((svc, i) => (
+                    <Badge key={i} variant="outline" className="text-xs font-normal">{svc}</Badge>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm">No services</p>
+              )}
+            </div>
             {order.state && <div><p className="text-xs text-muted-foreground">State</p><p className="text-sm">{order.state}</p></div>}
             {order.referral_name && (
               <div>

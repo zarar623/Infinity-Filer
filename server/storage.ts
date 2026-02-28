@@ -226,7 +226,7 @@ export class SupabaseStorage implements IStorage {
       customer_id: input.customer_id,
       customer_name: input.customer_name,
       company_name: input.company_name,
-      service_type: items[0]?.description || "",
+      service_type: items.map(item => item.description).filter(Boolean).join(" | ") || "",
       state: items[0]?.state || "",
       status: "pending",
       includes: allIncludes,
@@ -264,6 +264,7 @@ export class SupabaseStorage implements IStorage {
 
     const invoiceIds = [...new Set(orders.map(o => o.invoice_id).filter(Boolean))];
     let invoiceMap: Record<number, string> = {};
+    let invoiceItemsMap: Record<number, string[]> = {};
     if (invoiceIds.length > 0) {
       const { data: invoices } = await supabase
         .from("invoices")
@@ -272,11 +273,22 @@ export class SupabaseStorage implements IStorage {
       if (invoices) {
         invoiceMap = Object.fromEntries(invoices.map((inv: any) => [inv.id, inv.status]));
       }
+      const { data: items } = await supabase
+        .from("invoice_items")
+        .select("invoice_id, description")
+        .in("invoice_id", invoiceIds);
+      if (items) {
+        for (const item of items) {
+          if (!invoiceItemsMap[item.invoice_id]) invoiceItemsMap[item.invoice_id] = [];
+          if (item.description) invoiceItemsMap[item.invoice_id].push(item.description);
+        }
+      }
     }
 
     return orders.map(order => ({
       ...order,
       invoice_status: invoiceMap[order.invoice_id] || "unknown",
+      all_services: invoiceItemsMap[order.invoice_id] || (order.service_type ? [order.service_type] : []),
     }));
   }
 

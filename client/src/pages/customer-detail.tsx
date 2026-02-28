@@ -1,15 +1,27 @@
-import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRoute, Link } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ArrowLeft, Mail, Phone, MapPin } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useToast } from "@/hooks/use-toast";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { ArrowLeft, Mail, Phone, MapPin, Pencil } from "lucide-react";
 import type { Customer, Order, Invoice } from "@shared/schema";
+import CustomerFormFields from "@/components/customer-form-fields";
 
 export default function CustomerDetail() {
   const [, params] = useRoute("/customers/:id");
   const id = Number(params?.id);
+  const { toast } = useToast();
+  const [editOpen, setEditOpen] = useState(false);
+  const [editForm, setEditForm] = useState({
+    company_name: "", individual_name: "", email: "", phone: "",
+    country: "", state_province: "", residential_address: "",
+    referred_by: "", notes: ""
+  });
 
   const { data: customer, isLoading } = useQuery<Customer>({ queryKey: [`/api/customers/${id}`], enabled: !!id });
   const { data: orders = [] } = useQuery<Order[]>({ queryKey: ["/api/orders"] });
@@ -18,6 +30,37 @@ export default function CustomerDetail() {
   const customerOrders = orders.filter(o => o.customer_id === id);
   const customerInvoices = invoices.filter(i => i.customer_id === id);
 
+  const updateMutation = useMutation({
+    mutationFn: async (data: typeof editForm) => {
+      const res = await apiRequest("PATCH", `/api/customers/${id}`, data);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [`/api/customers/${id}`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/customers"] });
+      setEditOpen(false);
+      toast({ title: "Customer updated successfully" });
+    },
+    onError: (e) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+  });
+
+  const openEditDialog = () => {
+    if (customer) {
+      setEditForm({
+        company_name: customer.company_name || "",
+        individual_name: customer.individual_name || "",
+        email: customer.email || "",
+        phone: customer.phone || "",
+        country: customer.country || "",
+        state_province: customer.state_province || "",
+        residential_address: customer.residential_address || "",
+        referred_by: customer.referred_by || "",
+        notes: customer.notes || "",
+      });
+      setEditOpen(true);
+    }
+  };
+
   if (isLoading) return <div className="p-6"><Skeleton className="h-64" /></div>;
   if (!customer) return <div className="p-6">Customer not found</div>;
 
@@ -25,13 +68,21 @@ export default function CustomerDetail() {
     <div className="p-6 space-y-6">
       <div className="flex items-center gap-3">
         <Link href="/customers"><Button variant="ghost" size="icon"><ArrowLeft className="h-4 w-4" /></Button></Link>
-        <h1 className="text-2xl font-bold" data-testid="text-customer-name">{customer.company_name}</h1>
+        <h1 className="text-2xl font-bold" data-testid="text-customer-name">{customer.company_name || customer.individual_name}</h1>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-1">
-          <CardHeader><CardTitle className="text-lg">Customer Info</CardTitle></CardHeader>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-lg">Customer Info</CardTitle>
+              <Button variant="ghost" size="sm" onClick={openEditDialog}>
+                <Pencil className="h-4 w-4 mr-1" />Edit
+              </Button>
+            </div>
+          </CardHeader>
           <CardContent className="space-y-3">
+            {customer.company_name && <div><p className="text-xs text-muted-foreground">Company Name</p><p className="text-sm font-medium">{customer.company_name}</p></div>}
             <div><p className="text-xs text-muted-foreground">Individual Name</p><p className="text-sm font-medium">{customer.individual_name}</p></div>
             <div className="flex items-center gap-2"><Mail className="h-4 w-4 text-muted-foreground" /><p className="text-sm">{customer.email}</p></div>
             <div className="flex items-center gap-2"><Phone className="h-4 w-4 text-muted-foreground" /><p className="text-sm">{customer.phone}</p></div>
@@ -91,6 +142,20 @@ export default function CustomerDetail() {
           </Card>
         </div>
       </div>
+
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Edit Customer</DialogTitle></DialogHeader>
+          <CustomerFormFields form={editForm} onChange={setEditForm} testIdPrefix="edit-customer" />
+          <Button
+            onClick={() => updateMutation.mutate(editForm)}
+            disabled={updateMutation.isPending || !editForm.individual_name || !editForm.email || !editForm.phone}
+            className="w-full"
+          >
+            {updateMutation.isPending ? "Saving..." : "Save Changes"}
+          </Button>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

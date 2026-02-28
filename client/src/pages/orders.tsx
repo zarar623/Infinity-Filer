@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Search, Eye, X, Filter } from "lucide-react";
 import type { Order } from "@shared/schema";
 
-type OrderWithInvoice = Order & { invoice_status: string };
+type OrderWithInvoice = Order & { invoice_status: string; all_services: string[] };
 
 function OrderStatusBadge({ status }: { status: string }) {
   const map: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
@@ -53,7 +53,14 @@ export default function Orders() {
   }, [orders]);
 
   const services = useMemo(() => {
-    const set = new Set(orders.map(o => o.service_type).filter(Boolean));
+    const set = new Set<string>();
+    orders.forEach(o => {
+      if (o.all_services && o.all_services.length > 0) {
+        o.all_services.forEach(s => set.add(s));
+      } else if (o.service_type) {
+        set.add(o.service_type);
+      }
+    });
     return Array.from(set).sort();
   }, [orders]);
 
@@ -77,18 +84,22 @@ export default function Orders() {
   const filtered = useMemo(() => {
     return orders.filter(o => {
       const s = search.toLowerCase();
+      const allSvcText = (o.all_services || []).join(" ").toLowerCase();
       const matchesSearch = !s || 
-        o.order_number.toLowerCase().includes(s) ||
-        o.customer_name.toLowerCase().includes(s) ||
-        o.company_name.toLowerCase().includes(s) ||
-        o.service_type.toLowerCase().includes(s) ||
-        o.state.toLowerCase().includes(s) ||
-        o.invoice_number?.toLowerCase().includes(s) ||
+        (o.order_number || "").toLowerCase().includes(s) ||
+        (o.customer_name || "").toLowerCase().includes(s) ||
+        (o.company_name || "").toLowerCase().includes(s) ||
+        (o.service_type || "").toLowerCase().includes(s) ||
+        allSvcText.includes(s) ||
+        (o.state || "").toLowerCase().includes(s) ||
+        (o.invoice_number || "").toLowerCase().includes(s) ||
         (o.referral_name && o.referral_name.toLowerCase().includes(s));
       const matchesOrderStatus = orderStatus === "all" || o.status === orderStatus;
       const matchesInvoiceStatus = invoiceStatus === "all" || o.invoice_status === invoiceStatus;
       const matchesReferral = referralFilter === "all" || o.referral_name === referralFilter;
-      const matchesService = serviceFilter === "all" || o.service_type === serviceFilter;
+      const matchesService = serviceFilter === "all" || 
+        (o.all_services && o.all_services.includes(serviceFilter)) ||
+        o.service_type === serviceFilter;
       const matchesState = stateFilter === "all" || o.state === stateFilter;
       return matchesSearch && matchesOrderStatus && matchesInvoiceStatus && matchesReferral && matchesService && matchesState;
     });
@@ -199,38 +210,61 @@ export default function Orders() {
         <Card><CardContent className="p-8 text-center text-muted-foreground">No orders found</CardContent></Card>
       ) : (
         <div className="grid gap-3">
-          {filtered.map((order) => (
-            <Link key={order.id} href={`/orders/${order.id}`}>
-              <Card className="hover-elevate cursor-pointer">
-                <CardContent className="p-4">
-                  <div className="flex items-center justify-between gap-4 flex-wrap">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="font-semibold text-sm">{order.order_number}</h3>
-                        <OrderStatusBadge status={order.status} />
-                        <InvoiceStatusBadge status={order.invoice_status} />
+          {filtered.map((order) => {
+            const displayServices = order.all_services && order.all_services.length > 0
+              ? order.all_services
+              : order.service_type ? [order.service_type] : [];
+
+            return (
+              <Link key={order.id} href={`/orders/${order.id}`}>
+                <Card className="hover-elevate cursor-pointer">
+                  <CardContent className="p-4">
+                    <div className="flex items-center justify-between gap-4 flex-wrap">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="font-semibold text-sm">{order.order_number}</h3>
+                          <OrderStatusBadge status={order.status} />
+                          <InvoiceStatusBadge status={order.invoice_status} />
+                        </div>
+                        <div className="flex items-center gap-2 flex-wrap mt-1">
+                          <p className="text-sm text-foreground">{order.company_name} - {order.customer_name}</p>
+                          {order.referral_name && (
+                            <Badge variant="outline" className="text-xs">Ref: {order.referral_name}</Badge>
+                          )}
+                        </div>
+                        <div className="mt-1">
+                          {displayServices.length <= 1 ? (
+                            <p className="text-xs text-muted-foreground">
+                              {displayServices[0] || "No service"}
+                              {order.state ? ` | ${order.state}` : ""}
+                              {" | "}{order.invoice_number}
+                              {" | "}{new Date(order.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                            </p>
+                          ) : (
+                            <>
+                              <div className="flex flex-wrap gap-1 mb-0.5">
+                                {displayServices.map((svc, i) => (
+                                  <Badge key={i} variant="outline" className="text-[10px] font-normal px-1.5 py-0">
+                                    {svc}
+                                  </Badge>
+                                ))}
+                              </div>
+                              <p className="text-xs text-muted-foreground">
+                                {order.state ? `${order.state} | ` : ""}
+                                {order.invoice_number}
+                                {" | "}{new Date(order.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                              </p>
+                            </>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 flex-wrap mt-1">
-                        <p className="text-sm text-foreground">{order.company_name} - {order.customer_name}</p>
-                        {order.referral_name && (
-                          <Badge variant="outline" className="text-xs">Ref: {order.referral_name}</Badge>
-                        )}
-                      </div>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        {order.service_type}
-                        {order.state ? ` | ${order.state}` : ""}
-                        {" | "}
-                        {order.invoice_number}
-                        {" | "}
-                        {new Date(order.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-                      </p>
+                      <Eye className="h-4 w-4 text-muted-foreground shrink-0" />
                     </div>
-                    <Eye className="h-4 w-4 text-muted-foreground shrink-0" />
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
-          ))}
+                  </CardContent>
+                </Card>
+              </Link>
+            );
+          })}
         </div>
       )}
     </div>

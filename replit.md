@@ -44,7 +44,9 @@ shared/
 ## Key Features
 
 - Dashboard with stats (customers, orders, invoices, revenue)
-- Customer management (CRM)
+- Customer management (CRM) with inline editing from customer detail page
+- Orders show all services from the invoice (not just the first one)
+- Customer can be changed/linked from order detail page
 - Service catalog with state-specific pricing
 - Bundle packages with discounts
 - Invoice creation and management

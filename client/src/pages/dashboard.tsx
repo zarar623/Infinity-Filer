@@ -44,7 +44,7 @@ export default function Dashboard() {
       toast({
         title: "Database Refreshed",
         description: data.overdueCount > 0
-          ? `${data.overdueCount} invoice(s) marked as overdue`
+          ? `${data.overdueCount} invoice(s) status updated`
           : "All data is up to date",
       });
     } catch {

@@ -422,32 +422,59 @@ export class SupabaseStorage implements IStorage {
       String(pkNow.getUTCMonth() + 1).padStart(2, "0") + "-" +
       String(pkNow.getUTCDate()).padStart(2, "0");
 
-    const { data: pendingInvoices, error: fetchErr } = await supabase
+    let totalUpdated = 0;
+
+    const { data: pendingInvoices } = await supabase
       .from("invoices")
       .select("id, due_date")
       .eq("status", "pending")
       .neq("due_date", "")
       .not("due_date", "is", null);
 
-    if (fetchErr || !pendingInvoices || pendingInvoices.length === 0) return 0;
+    if (pendingInvoices && pendingInvoices.length > 0) {
+      const overdueIds = pendingInvoices
+        .filter((inv: any) => {
+          if (!inv.due_date) return false;
+          const dueDateStr = String(inv.due_date).slice(0, 10);
+          return dueDateStr < todayStr;
+        })
+        .map((inv: any) => inv.id);
 
-    const overdueIds = pendingInvoices
-      .filter((inv: any) => {
-        if (!inv.due_date) return false;
-        const dueDateStr = String(inv.due_date).slice(0, 10);
-        return dueDateStr < todayStr;
-      })
-      .map((inv: any) => inv.id);
+      if (overdueIds.length > 0) {
+        const { error } = await supabase
+          .from("invoices")
+          .update({ status: "overdue" })
+          .in("id", overdueIds);
+        if (error) throw error;
+        totalUpdated += overdueIds.length;
+      }
+    }
 
-    if (overdueIds.length === 0) return 0;
-
-    const { error: updateErr } = await supabase
+    const { data: overdueInvoices } = await supabase
       .from("invoices")
-      .update({ status: "overdue" })
-      .in("id", overdueIds);
+      .select("id, due_date")
+      .eq("status", "overdue");
 
-    if (updateErr) throw updateErr;
-    return overdueIds.length;
+    if (overdueInvoices && overdueInvoices.length > 0) {
+      const noLongerOverdueIds = overdueInvoices
+        .filter((inv: any) => {
+          if (!inv.due_date || inv.due_date === "") return true;
+          const dueDateStr = String(inv.due_date).slice(0, 10);
+          return dueDateStr >= todayStr;
+        })
+        .map((inv: any) => inv.id);
+
+      if (noLongerOverdueIds.length > 0) {
+        const { error } = await supabase
+          .from("invoices")
+          .update({ status: "pending" })
+          .in("id", noLongerOverdueIds);
+        if (error) throw error;
+        totalUpdated += noLongerOverdueIds.length;
+      }
+    }
+
+    return totalUpdated;
   }
 }
 

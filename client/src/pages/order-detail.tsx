@@ -83,6 +83,7 @@ export default function OrderDetail() {
 
   const [confirmDialog, setConfirmDialog] = useState<{ open: boolean; item: string; newStatus: "pending" | "delivered"; isBulk?: boolean; bulkItems?: string[] }>({ open: false, item: "", newStatus: "delivered" });
   const [completeOrderDialog, setCompleteOrderDialog] = useState(false);
+  const [formationDatePrompt, setFormationDatePrompt] = useState<{ open: boolean; serviceKey: string; serviceName: string; date: string; label: string }>({ open: false, serviceKey: "", serviceName: "", date: "", label: "" });
   const [includeDialog, setIncludeDialog] = useState<{ open: boolean; item: string }>({ open: false, item: "" });
   const [includeNote, setIncludeNote] = useState("");
   const [includeFiles, setIncludeFiles] = useState<IncludeFile[]>([]);
@@ -308,6 +309,20 @@ export default function OrderDetail() {
 
     updateMutation.mutate({ includes_meta: updated } as any, {
       onSuccess: () => {
+        if (newStatus === "delivered") {
+          if (isBulk && bulkItems) {
+            for (const inc of bulkItems) {
+              const trigger = findTriggerService(inc);
+              if (trigger && !formationDates[trigger.key]?.date) {
+                checkFormationDateTrigger(inc);
+                break;
+              }
+            }
+          } else {
+            checkFormationDateTrigger(item);
+          }
+        }
+
         const allIncludes = order?.includes || [];
         const allDeliveredNow = allIncludes.every(inc => (updated[inc]?.status || "pending") === "delivered");
         if (allDeliveredNow && allIncludes.length > 0 && order?.status !== "completed") {
@@ -442,6 +457,46 @@ export default function OrderDetail() {
     : order.service_type
       ? [{ key: "svc-fallback", name: order.service_type, state: order.state || "" }]
       : [];
+
+  const findTriggerService = (itemName: string): { key: string; name: string } | null => {
+    const lower = itemName.toLowerCase();
+    for (const sg of serviceGroups) {
+      if (!sg.includes.includes(itemName)) continue;
+      const sgLower = sg.name.toLowerCase();
+      if (sgLower.includes("llc")) {
+        if (lower.includes("article") || lower.includes("company formation") || lower.includes("formation")) return { key: sg.key, name: sg.name };
+      } else if (sgLower.includes("c-corp") || sgLower.includes("c corp") || sgLower.includes("ccorp")) {
+        if (lower.includes("article") || lower.includes("incorporation") || lower.includes("company formation") || lower.includes("formation")) return { key: sg.key, name: sg.name };
+      } else if (sgLower.includes("itin")) {
+        if (lower.includes("itin") || lower.includes("confirmation") || lower.includes("number")) return { key: sg.key, name: sg.name };
+      } else if (sgLower.includes("trademark")) {
+        if (lower.includes("trademark") || lower.includes("registration") || lower.includes("certificate") || lower.includes("confirmation")) return { key: sg.key, name: sg.name };
+      } else if (sgLower.includes("tax")) {
+        if (lower.includes("filing") || lower.includes("confirmation") || lower.includes("return") || lower.includes("tax")) return { key: sg.key, name: sg.name };
+      } else {
+        if (lower.includes("formation") || lower.includes("confirmation") || lower.includes("certificate") || lower.includes("registration") || lower.includes("approval")) return { key: sg.key, name: sg.name };
+      }
+    }
+    return null;
+  };
+
+  const checkFormationDateTrigger = (itemName: string) => {
+    const trigger = findTriggerService(itemName);
+    if (!trigger) return;
+    const existing = formationDates[trigger.key];
+    if (existing?.date) return;
+    const today = new Date().toISOString().split("T")[0];
+    const label = getFormationLabel(trigger.name);
+    setFormationDatePrompt({ open: true, serviceKey: trigger.key, serviceName: trigger.name, date: today, label });
+  };
+
+  const confirmFormationDate = () => {
+    const { serviceKey, serviceName, date } = formationDatePrompt;
+    if (date) {
+      updateFormationDate(serviceKey, serviceName, "date", date);
+    }
+    setFormationDatePrompt({ open: false, serviceKey: "", serviceName: "", date: "", label: "" });
+  };
 
   const updateFormationDate = (sgKey: string, sgName: string, field: "date" | "state", value: string) => {
     const label = getFormationLabel(sgName);
@@ -1151,6 +1206,40 @@ export default function OrderDetail() {
               }}
             >
               <CheckCircle2 className="h-4 w-4 mr-1" />Mark Completed
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={formationDatePrompt.open} onOpenChange={(open) => { if (!open) setFormationDatePrompt(prev => ({ ...prev, open: false })); }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Calendar className="h-5 w-5 text-blue-600" />
+              Set {formationDatePrompt.label}?
+            </DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Would you like to record today's date as the <span className="font-semibold">{formationDatePrompt.label}</span>? You can change it if needed.
+          </p>
+          <div>
+            <Label className="text-xs">Formation Date</Label>
+            <Input
+              type="date"
+              value={formationDatePrompt.date}
+              onChange={(e) => setFormationDatePrompt(prev => ({ ...prev, date: e.target.value }))}
+              className="mt-1"
+            />
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setFormationDatePrompt({ open: false, serviceKey: "", serviceName: "", date: "", label: "" })}>
+              Skip
+            </Button>
+            <Button
+              className="bg-blue-600 hover:bg-blue-700"
+              onClick={confirmFormationDate}
+            >
+              <Calendar className="h-4 w-4 mr-1" />Confirm Date
             </Button>
           </DialogFooter>
         </DialogContent>

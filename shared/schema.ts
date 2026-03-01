@@ -132,6 +132,18 @@ export interface Invoice {
   pkr_amount: number;
   pkr_tax_amount: number;
   pkr_total: number;
+  amount_paid: number;
+}
+
+export interface InvoicePayment {
+  id: number;
+  invoice_id: number;
+  amount_usd: number;
+  amount_pkr: number;
+  pkr_rate: number;
+  service_description: string;
+  note: string;
+  payment_date: string;
 }
 
 export const insertInvoiceSchema = z.object({
@@ -154,6 +166,7 @@ export const insertInvoiceSchema = z.object({
   pkr_amount: z.number().default(0),
   pkr_tax_amount: z.number().default(0),
   pkr_total: z.number().default(0),
+  amount_paid: z.number().default(0),
 });
 
 export type InsertInvoice = z.infer<typeof insertInvoiceSchema>;

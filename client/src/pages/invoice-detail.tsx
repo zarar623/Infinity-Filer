@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRoute, Link } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
@@ -5,10 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { ArrowLeft, Download, Pencil } from "lucide-react";
-import type { Invoice, InvoiceItem, CompanySettings } from "@shared/schema";
+import { ArrowLeft, Download, Pencil, Plus, DollarSign, Clock, CheckCircle2 } from "lucide-react";
+import type { Invoice, InvoiceItem, InvoicePayment, CompanySettings } from "@shared/schema";
 import logoPath from "@assets/logo_1772131777440.png";
 
 function esc(str: string | null | undefined): string {
@@ -20,6 +24,7 @@ function getStatusStyle(status: string) {
   switch (status) {
     case "paid": return { bg: "#dcfce7", color: "#166534", label: "PAID" };
     case "pending": return { bg: "#fef3c7", color: "#92400e", label: "PENDING" };
+    case "partial-paid": return { bg: "#dbeafe", color: "#1e40af", label: "PARTIAL PAID" };
     case "overdue": return { bg: "#fee2e2", color: "#991b1b", label: "OVERDUE" };
     case "cancelled": return { bg: "#f3f4f6", color: "#6b7280", label: "CANCELLED" };
     default: return { bg: "#f3f4f6", color: "#6b7280", label: status.toUpperCase() };
@@ -33,7 +38,39 @@ export default function InvoiceDetail() {
 
   const { data: invoice, isLoading } = useQuery<Invoice>({ queryKey: [`/api/invoices/${id}`], enabled: !!id });
   const { data: items = [] } = useQuery<InvoiceItem[]>({ queryKey: [`/api/invoices/${id}/items`], enabled: !!id });
+  const { data: payments = [] } = useQuery<InvoicePayment[]>({ queryKey: [`/api/invoices/${id}/payments`], enabled: !!id });
   const { data: settings } = useQuery<CompanySettings>({ queryKey: ["/api/settings"] });
+  const { data: exchangeRate } = useQuery<{ rate: number; lastUpdated: string }>({ queryKey: ["/api/exchange-rate"] });
+
+  const [paymentOpen, setPaymentOpen] = useState(false);
+  const [payAmountUsd, setPayAmountUsd] = useState("");
+  const [payAmountPkr, setPayAmountPkr] = useState("");
+  const [payServiceDesc, setPayServiceDesc] = useState("");
+  const [payNote, setPayNote] = useState("");
+  const [payNextDueDate, setPayNextDueDate] = useState("");
+  const [lastEditedCurrency, setLastEditedCurrency] = useState<"usd" | "pkr">("usd");
+
+  const currentRate = exchangeRate?.rate || 0;
+
+  const handleUsdChange = (val: string) => {
+    setPayAmountUsd(val);
+    setLastEditedCurrency("usd");
+    if (val && currentRate > 0) {
+      setPayAmountPkr((Number(val) * currentRate).toFixed(2));
+    } else {
+      setPayAmountPkr("");
+    }
+  };
+
+  const handlePkrChange = (val: string) => {
+    setPayAmountPkr(val);
+    setLastEditedCurrency("pkr");
+    if (val && currentRate > 0) {
+      setPayAmountUsd((Number(val) / currentRate).toFixed(2));
+    } else {
+      setPayAmountUsd("");
+    }
+  };
 
   const updateMutation = useMutation({
     mutationFn: async (status: string) => {
@@ -45,6 +82,36 @@ export default function InvoiceDetail() {
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       toast({ title: "Invoice updated" });
     },
+  });
+
+  const paymentMutation = useMutation({
+    mutationFn: async () => {
+      const usd = Number(payAmountUsd || 0);
+      if (usd <= 0) throw new Error("Enter a valid amount");
+      const res = await apiRequest("POST", `/api/invoices/${id}/payments`, {
+        amount_usd: usd,
+        amount_pkr: Number(payAmountPkr || 0),
+        pkr_rate: currentRate,
+        service_description: payServiceDesc,
+        note: payNote,
+        next_due_date: payNextDueDate,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [`/api/invoices/${id}`] });
+      queryClient.invalidateQueries({ queryKey: [`/api/invoices/${id}/payments`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/invoices"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      setPaymentOpen(false);
+      setPayAmountUsd("");
+      setPayAmountPkr("");
+      setPayServiceDesc("");
+      setPayNote("");
+      setPayNextDueDate("");
+      toast({ title: "Payment recorded" });
+    },
+    onError: (e) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
   const exportPDF = async () => {
@@ -104,6 +171,42 @@ export default function InvoiceDetail() {
       ? `Discount (${invoice.discount_percentage}%)`
       : "Discount";
 
+    const amountPaid = Number(invoice.amount_paid || 0);
+    const remaining = Math.max(0, Number(invoice.total) - amountPaid);
+
+    const paymentHistoryHtml = payments.length > 0 ? `
+    <div style="margin-bottom:24px;">
+      <div style="font-size:13px;font-weight:700;color:#1e3a5f;margin-bottom:10px;text-transform:uppercase;letter-spacing:0.5px;">Payment History</div>
+      <table style="width:100%;border-collapse:collapse;font-size:12px;">
+        <thead>
+          <tr style="background:#f1f5f9;">
+            <th style="padding:8px;text-align:left;font-weight:600;color:#475569;border-bottom:1px solid #e2e8f0;">Date</th>
+            <th style="padding:8px;text-align:right;font-weight:600;color:#475569;border-bottom:1px solid #e2e8f0;">USD</th>
+            <th style="padding:8px;text-align:right;font-weight:600;color:#475569;border-bottom:1px solid #e2e8f0;">PKR</th>
+            <th style="padding:8px;text-align:left;font-weight:600;color:#475569;border-bottom:1px solid #e2e8f0;">Service</th>
+            <th style="padding:8px;text-align:left;font-weight:600;color:#475569;border-bottom:1px solid #e2e8f0;">Note</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${payments.map(p => `
+            <tr>
+              <td style="padding:8px;border-bottom:1px solid #e2e8f0;color:#374151;">${new Date(p.payment_date).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })}</td>
+              <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;color:#374151;font-weight:600;">$${Number(p.amount_usd).toFixed(2)}</td>
+              <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;color:#374151;">${Number(p.amount_pkr) > 0 ? `PKR ${Number(p.amount_pkr).toLocaleString("en-US", { minimumFractionDigits: 2 })}` : '-'}</td>
+              <td style="padding:8px;border-bottom:1px solid #e2e8f0;color:#6b7280;">${esc(p.service_description) || '-'}</td>
+              <td style="padding:8px;border-bottom:1px solid #e2e8f0;color:#6b7280;">${esc(p.note) || '-'}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+      <div style="display:flex;justify-content:flex-end;margin-top:8px;font-size:13px;">
+        <div style="width:250px;">
+          <div style="display:flex;justify-content:space-between;padding:4px 0;color:#374151;"><span>Total Paid</span><span style="font-weight:700;color:#166534;">$${amountPaid.toFixed(2)}</span></div>
+          <div style="display:flex;justify-content:space-between;padding:4px 0;color:#374151;border-top:1px solid #e2e8f0;"><span>Remaining</span><span style="font-weight:700;color:#991b1b;">$${remaining.toFixed(2)}</span></div>
+        </div>
+      </div>
+    </div>` : "";
+
     const html = `<!DOCTYPE html>
 <html>
 <head>
@@ -157,6 +260,10 @@ export default function InvoiceDetail() {
     .notes-box { background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 16px; margin-bottom: 24px; }
     .notes-title { font-size: 12px; font-weight: 700; color: #92400e; margin-bottom: 6px; }
     .notes-text { font-size: 12px; color: #78716c; line-height: 1.5; }
+
+    .terms-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-bottom: 24px; }
+    .terms-title { font-size: 12px; font-weight: 700; color: #1e3a5f; margin-bottom: 6px; }
+    .terms-text { font-size: 11px; color: #64748b; line-height: 1.6; }
 
     .footer { text-align: center; padding-top: 24px; border-top: 1px solid #e5e7eb; }
     .footer-thanks { font-size: 16px; font-weight: 700; color: #1e3a5f; margin-bottom: 6px; }
@@ -223,6 +330,10 @@ export default function InvoiceDetail() {
         ${hasDiscount ? `<div class="total-row discount"><span>${discountLabel}</span><span>-$${Number(invoice.discount_amount).toFixed(2)}</span></div>` : ""}
         ${invoice.discount_note ? `<div class="discount-note">${esc(invoice.discount_note)}</div>` : ""}
         <div class="total-row grand"><span>Total Due</span><span>$${Number(invoice.total).toFixed(2)}</span></div>
+        ${amountPaid > 0 ? `
+        <div class="total-row" style="color:#166534;"><span>Amount Paid</span><span>-$${amountPaid.toFixed(2)}</span></div>
+        <div class="total-row" style="font-weight:700;color:#991b1b;border-top:1px solid #e5e7eb;padding-top:6px;"><span>Remaining Balance</span><span>$${remaining.toFixed(2)}</span></div>
+        ` : ""}
       </div>
     </div>
 
@@ -249,6 +360,8 @@ export default function InvoiceDetail() {
     </div>`;
     })() : ""}
 
+    ${paymentHistoryHtml}
+
     ${settings ? `
     <div class="payment-box">
       <div class="payment-title">Payment Information</div>
@@ -265,6 +378,20 @@ export default function InvoiceDetail() {
       <div class="notes-text">${esc(invoice.notes)}</div>
     </div>
     ` : ""}
+
+    <div class="terms-box">
+      <div class="terms-title">Terms & Conditions</div>
+      <div class="terms-text">
+        1. Payment is due by the due date specified on this invoice.<br>
+        2. Late payments may result in service suspension or delays in processing.<br>
+        3. Partial payments are accepted and will be tracked against the total balance.<br>
+        4. All amounts are in USD unless otherwise specified.<br>
+        5. PKR amounts are calculated based on the exchange rate at the time of invoice creation.<br>
+        6. Services will be delivered upon receipt of full payment unless otherwise agreed.<br>
+        7. Refunds are subject to our refund policy and may incur processing fees.<br>
+        8. For questions regarding this invoice, please contact ${companyEmail || 'support'}.
+      </div>
+    </div>
 
     <div class="footer">
       <div class="footer-thanks">Thank you for your business!</div>
@@ -285,6 +412,10 @@ export default function InvoiceDetail() {
   if (!invoice) return <div className="p-6">Invoice not found</div>;
 
   const ss = getStatusStyle(invoice.status);
+  const amountPaid = Number(invoice.amount_paid || 0);
+  const totalDue = Number(invoice.total);
+  const remaining = totalDue - amountPaid;
+  const paidPercentage = totalDue > 0 ? Math.min((amountPaid / totalDue) * 100, 100) : 0;
 
   return (
     <div className="p-6 space-y-6">
@@ -292,20 +423,24 @@ export default function InvoiceDetail() {
         <div className="flex items-center gap-3">
           <Link href="/invoices"><Button variant="ghost" size="icon"><ArrowLeft className="h-4 w-4" /></Button></Link>
           <h1 className="text-2xl font-bold" data-testid="text-invoice-detail-number">{invoice.invoice_number}</h1>
-          <Badge variant={invoice.status === "paid" ? "default" : "secondary"}>{invoice.status}</Badge>
+          <Badge variant={invoice.status === "paid" ? "default" : invoice.status === "partial-paid" ? "outline" : "secondary"}>{invoice.status}</Badge>
         </div>
         <div className="flex items-center gap-2">
           <Select value={invoice.status} onValueChange={(val) => updateMutation.mutate(val)}>
-            <SelectTrigger className="w-[140px]" data-testid="select-update-status"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-[160px]" data-testid="select-update-status"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="pending">Pending</SelectItem>
+              <SelectItem value="partial-paid">Partial Paid</SelectItem>
               <SelectItem value="paid">Paid</SelectItem>
               <SelectItem value="overdue">Overdue</SelectItem>
               <SelectItem value="cancelled">Cancelled</SelectItem>
             </SelectContent>
           </Select>
-          <Link href={`/invoices/${id}/edit`}><Button variant="outline"><Pencil className="h-4 w-4 mr-2" />Edit Invoice</Button></Link>
-          <Button variant="secondary" onClick={exportPDF} data-testid="button-export-pdf"><Download className="h-4 w-4 mr-2" />Export PDF</Button>
+          <Button variant="outline" onClick={() => setPaymentOpen(true)}>
+            <DollarSign className="h-4 w-4 mr-2" />Record Payment
+          </Button>
+          <Link href={`/invoices/${id}/edit`}><Button variant="outline"><Pencil className="h-4 w-4 mr-2" />Edit</Button></Link>
+          <Button variant="secondary" onClick={exportPDF} data-testid="button-export-pdf"><Download className="h-4 w-4 mr-2" />PDF</Button>
         </div>
       </div>
 
@@ -316,6 +451,44 @@ export default function InvoiceDetail() {
         crossOrigin="anonymous"
         className="hidden"
       />
+
+      {(amountPaid > 0 || invoice.status === "partial-paid") && (
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-2">
+                {paidPercentage >= 100 ? (
+                  <CheckCircle2 className="h-5 w-5 text-green-600" />
+                ) : (
+                  <Clock className="h-5 w-5 text-blue-600" />
+                )}
+                <span className="font-semibold text-sm">Payment Progress</span>
+              </div>
+              <span className="text-sm font-bold">{paidPercentage.toFixed(0)}%</span>
+            </div>
+            <div className="w-full bg-gray-200 rounded-full h-2.5 mb-3">
+              <div
+                className={`h-2.5 rounded-full transition-all ${paidPercentage >= 100 ? 'bg-green-500' : 'bg-blue-500'}`}
+                style={{ width: `${paidPercentage}%` }}
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-4 text-center">
+              <div>
+                <p className="text-xs text-muted-foreground">Total</p>
+                <p className="text-sm font-bold">${totalDue.toFixed(2)}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Paid</p>
+                <p className="text-sm font-bold text-green-600">${amountPaid.toFixed(2)}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Remaining</p>
+                <p className="text-sm font-bold text-red-600">${remaining > 0 ? remaining.toFixed(2) : "0.00"}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardContent className="p-6 space-y-6">
@@ -404,6 +577,12 @@ export default function InvoiceDetail() {
               )}
               {invoice.discount_note && <p className="text-xs text-green-600 italic text-right">{invoice.discount_note}</p>}
               <div className="flex justify-between text-xl font-extrabold border-t-2 border-primary pt-3 mt-2"><span>Total Due</span><span>${Number(invoice.total).toFixed(2)}</span></div>
+              {amountPaid > 0 && (
+                <>
+                  <div className="flex justify-between text-sm text-green-600"><span>Amount Paid</span><span>-${amountPaid.toFixed(2)}</span></div>
+                  <div className="flex justify-between text-base font-bold text-red-600 border-t pt-2"><span>Remaining</span><span>${remaining > 0 ? remaining.toFixed(2) : "0.00"}</span></div>
+                </>
+              )}
             </div>
           </div>
 
@@ -438,6 +617,42 @@ export default function InvoiceDetail() {
             );
           })()}
 
+          {payments.length > 0 && (
+            <div className="space-y-3">
+              <h4 className="text-sm font-bold uppercase tracking-wide text-primary">Payment History</h4>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="bg-slate-100 dark:bg-slate-800">
+                      <th className="text-left p-2.5 text-xs font-semibold text-muted-foreground">#</th>
+                      <th className="text-left p-2.5 text-xs font-semibold text-muted-foreground">Date</th>
+                      <th className="text-right p-2.5 text-xs font-semibold text-muted-foreground">USD</th>
+                      <th className="text-right p-2.5 text-xs font-semibold text-muted-foreground">PKR</th>
+                      <th className="text-left p-2.5 text-xs font-semibold text-muted-foreground">Service</th>
+                      <th className="text-left p-2.5 text-xs font-semibold text-muted-foreground">Note</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {payments.map((p, idx) => (
+                      <tr key={p.id} className="border-b">
+                        <td className="p-2.5 text-xs text-muted-foreground">{payments.length - idx}</td>
+                        <td className="p-2.5 text-xs">
+                          {new Date(p.payment_date).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })}
+                        </td>
+                        <td className="p-2.5 text-right font-semibold text-green-600">${Number(p.amount_usd).toFixed(2)}</td>
+                        <td className="p-2.5 text-right text-muted-foreground">
+                          {Number(p.amount_pkr) > 0 ? `PKR ${Number(p.amount_pkr).toLocaleString("en-US", { minimumFractionDigits: 2 })}` : "-"}
+                        </td>
+                        <td className="p-2.5 text-xs text-muted-foreground">{p.service_description || "-"}</td>
+                        <td className="p-2.5 text-xs text-muted-foreground">{p.note || "-"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {settings && (
             <div className="p-5 rounded-lg bg-accent/40 border space-y-1">
               <h4 className="text-sm font-bold uppercase tracking-wide text-primary">Payment Information</h4>
@@ -457,12 +672,114 @@ export default function InvoiceDetail() {
             </div>
           )}
 
+          <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-900/30 border border-slate-200 dark:border-slate-700">
+            <h4 className="text-xs font-bold text-primary mb-2">Terms & Conditions</h4>
+            <ol className="list-decimal list-inside text-xs text-muted-foreground space-y-1">
+              <li>Payment is due by the due date specified on this invoice.</li>
+              <li>Late payments may result in service suspension or delays in processing.</li>
+              <li>Partial payments are accepted and will be tracked against the total balance.</li>
+              <li>All amounts are in USD unless otherwise specified.</li>
+              <li>PKR amounts are calculated based on the exchange rate at the time of invoice creation.</li>
+              <li>Services will be delivered upon receipt of full payment unless otherwise agreed.</li>
+              <li>Refunds are subject to our refund policy and may incur processing fees.</li>
+              <li>For questions regarding this invoice, please contact {settings?.support_email || "support"}.</li>
+            </ol>
+          </div>
+
           <div className="text-center border-t pt-5">
             <p className="text-base font-bold text-primary">Thank you for your business!</p>
             <p className="text-xs text-muted-foreground mt-1">{settings?.company_name || "Infinity Filer"} | {settings?.support_email} | {settings?.phone}</p>
           </div>
         </CardContent>
       </Card>
+
+      <Dialog open={paymentOpen} onOpenChange={setPaymentOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Record Payment</DialogTitle></DialogHeader>
+          <div className="space-y-4">
+            <div className="p-3 rounded-md bg-accent/50 space-y-1">
+              <div className="flex justify-between text-sm"><span className="text-muted-foreground">Invoice Total</span><span className="font-bold">${totalDue.toFixed(2)}</span></div>
+              <div className="flex justify-between text-sm"><span className="text-muted-foreground">Already Paid</span><span className="font-bold text-green-600">${amountPaid.toFixed(2)}</span></div>
+              <div className="flex justify-between text-sm border-t pt-1"><span className="text-muted-foreground">Remaining</span><span className="font-bold text-red-600">${remaining > 0 ? remaining.toFixed(2) : "0.00"}</span></div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs">Amount (USD)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  placeholder="0.00"
+                  value={payAmountUsd}
+                  onChange={(e) => handleUsdChange(e.target.value)}
+                />
+              </div>
+              <div>
+                <Label className="text-xs">Amount (PKR)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  placeholder="0.00"
+                  value={payAmountPkr}
+                  onChange={(e) => handlePkrChange(e.target.value)}
+                />
+              </div>
+            </div>
+            {currentRate > 0 && (
+              <p className="text-[10px] text-muted-foreground -mt-2">
+                Rate: 1 USD = {currentRate.toFixed(2)} PKR
+                {lastEditedCurrency === "pkr" && payAmountPkr ? " (converted from PKR)" : ""}
+                {lastEditedCurrency === "usd" && payAmountUsd ? " (converted from USD)" : ""}
+              </p>
+            )}
+
+            <div>
+              <Label className="text-xs">For Service</Label>
+              <Select value={payServiceDesc} onValueChange={setPayServiceDesc}>
+                <SelectTrigger><SelectValue placeholder="Select service (optional)" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="general">General Payment</SelectItem>
+                  {items.filter(i => Number(i.unit_price) > 0).map((item) => (
+                    <SelectItem key={item.id} value={item.description}>
+                      {item.description} (${Number(item.total).toFixed(2)})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div>
+              <Label className="text-xs">Note</Label>
+              <Input
+                placeholder="Payment note (optional)"
+                value={payNote}
+                onChange={(e) => setPayNote(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <Label className="text-xs">Next Due Date (for remaining balance)</Label>
+              <Input
+                type="date"
+                value={payNextDueDate}
+                onChange={(e) => setPayNextDueDate(e.target.value)}
+              />
+              <p className="text-[10px] text-muted-foreground mt-1">Updates the invoice due date for remaining payments</p>
+            </div>
+
+            <Button
+              className="w-full"
+              onClick={() => paymentMutation.mutate()}
+              disabled={paymentMutation.isPending || !payAmountUsd || Number(payAmountUsd) <= 0}
+            >
+              <DollarSign className="h-4 w-4 mr-2" />
+              {paymentMutation.isPending ? "Recording..." : `Record Payment $${Number(payAmountUsd || 0).toFixed(2)}`}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -527,8 +527,9 @@ export default function CreateInvoice() {
             <CardHeader><CardTitle>Additional</CardTitle></CardHeader>
             <CardContent className="space-y-3">
               <div>
-                <Label className="text-xs">Due Date</Label>
-                <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} data-testid="input-due-date" />
+                <Label className="text-xs">Due Date <span className="text-red-500">*</span></Label>
+                <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} data-testid="input-due-date" className={!dueDate ? "border-red-500" : ""} required />
+                {!dueDate && <p className="text-[10px] text-red-500 mt-1">Due date is required</p>}
               </div>
               <div>
                 <Label className="text-xs">Notes</Label>
@@ -537,7 +538,7 @@ export default function CreateInvoice() {
               <Button
                 className="w-full"
                 onClick={() => createMutation.mutate()}
-                disabled={createMutation.isPending || !selectedCustomer || items.every(i => !i.description)}
+                disabled={createMutation.isPending || !selectedCustomer || items.every(i => !i.description) || !dueDate}
                 data-testid="button-generate-invoice"
               >
                 {createMutation.isPending ? "Creating..." : "Generate Invoice"}

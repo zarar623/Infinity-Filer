@@ -3,7 +3,8 @@ import type {
   Customer, InsertCustomer, Service, InsertService,
   Invoice, InsertInvoice, InvoiceItem, Order, OrderNote,
   OrderDocument, Reminder, SmtpAccount, InsertSmtp,
-  EmailLog, CompanySettings, BundlePackage, BundleItem
+  EmailLog, CompanySettings, BundlePackage, BundleItem,
+  InvoicePayment
 } from "@shared/schema";
 
 export interface IStorage {
@@ -57,6 +58,9 @@ export interface IStorage {
 
   getCompanySettings(): Promise<CompanySettings | null>;
   updateCompanySettings(data: Partial<CompanySettings>): Promise<CompanySettings | null>;
+
+  getInvoicePayments(invoiceId: number): Promise<InvoicePayment[]>;
+  createInvoicePayment(data: Partial<InvoicePayment>): Promise<InvoicePayment>;
 
   getDashboardStats(): Promise<any>;
   markOverdueInvoices(): Promise<number>;
@@ -403,6 +407,26 @@ export class SupabaseStorage implements IStorage {
     return data;
   }
 
+  async getInvoicePayments(invoiceId: number): Promise<InvoicePayment[]> {
+    const { data, error } = await supabase
+      .from("invoice_payments")
+      .select("*")
+      .eq("invoice_id", invoiceId)
+      .order("payment_date", { ascending: false });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async createInvoicePayment(input: Partial<InvoicePayment>): Promise<InvoicePayment> {
+    const { data, error } = await supabase
+      .from("invoice_payments")
+      .insert(input)
+      .select()
+      .single();
+    if (error) throw error;
+    return data;
+  }
+
   async getDashboardStats(): Promise<any> {
     const [customers, orders, invoices, reminders] = await Promise.all([
       supabase.from("customers").select("id", { count: "exact" }),
@@ -456,7 +480,7 @@ export class SupabaseStorage implements IStorage {
     const { data: pendingInvoices } = await supabase
       .from("invoices")
       .select("id, due_date")
-      .eq("status", "pending")
+      .in("status", ["pending", "partial-paid"])
       .neq("due_date", "")
       .not("due_date", "is", null);
 
@@ -481,7 +505,7 @@ export class SupabaseStorage implements IStorage {
 
     const { data: overdueInvoices } = await supabase
       .from("invoices")
-      .select("id, due_date")
+      .select("id, due_date, amount_paid, total")
       .eq("status", "overdue");
 
     if (overdueInvoices && overdueInvoices.length > 0) {
@@ -490,16 +514,18 @@ export class SupabaseStorage implements IStorage {
           if (!inv.due_date || inv.due_date === "") return true;
           const dueDateStr = String(inv.due_date).slice(0, 10);
           return dueDateStr >= todayStr;
-        })
-        .map((inv: any) => inv.id);
+        });
 
-      if (noLongerOverdueIds.length > 0) {
+      for (const inv of noLongerOverdueIds) {
+        const amountPaid = Number(inv.amount_paid || 0);
+        const total = Number(inv.total || 0);
+        const newStatus = amountPaid > 0 && amountPaid < total ? "partial-paid" : "pending";
         const { error } = await supabase
           .from("invoices")
-          .update({ status: "pending" })
-          .in("id", noLongerOverdueIds);
+          .update({ status: newStatus })
+          .eq("id", inv.id);
         if (error) throw error;
-        totalUpdated += noLongerOverdueIds.length;
+        totalUpdated++;
       }
     }
 

@@ -204,6 +204,9 @@ export async function registerRoutes(
   app.post("/api/invoices", async (req, res) => {
     try {
       const { items, ...invoiceData } = req.body;
+      if (!invoiceData.due_date || String(invoiceData.due_date).trim() === "") {
+        return res.status(400).json({ message: "Due date is required" });
+      }
       const parsed = insertInvoiceSchema.parse(invoiceData);
       const data = await storage.createInvoice(parsed, items || []);
       res.json(data);
@@ -219,6 +222,62 @@ export async function registerRoutes(
       }
       const updated = await storage.getInvoice(Number(req.params.id));
       res.json(updated || data);
+    } catch (e) { res.status(400).json({ message: (e as Error).message }); }
+  });
+
+  app.get("/api/invoices/:id/payments", async (req, res) => {
+    try {
+      const data = await storage.getInvoicePayments(Number(req.params.id));
+      res.json(data);
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
+  app.post("/api/invoices/:id/payments", async (req, res) => {
+    try {
+      const invoiceId = Number(req.params.id);
+      const invoice = await storage.getInvoice(invoiceId);
+      if (!invoice) return res.status(404).json({ message: "Invoice not found" });
+
+      const { amount_usd, amount_pkr, pkr_rate, service_description, note, next_due_date } = req.body;
+      const usdAmount = Number(amount_usd || 0);
+
+      if (usdAmount <= 0) {
+        return res.status(400).json({ message: "Payment amount must be greater than zero" });
+      }
+
+      const currentPaid = Number(invoice.amount_paid || 0);
+      const total = Number(invoice.total || 0);
+      const remaining = total - currentPaid;
+
+      if (usdAmount > remaining && remaining > 0) {
+        return res.status(400).json({ message: `Payment amount ($${usdAmount.toFixed(2)}) exceeds remaining balance ($${remaining.toFixed(2)})` });
+      }
+
+      const payment = await storage.createInvoicePayment({
+        invoice_id: invoiceId,
+        amount_usd: usdAmount,
+        amount_pkr: Number(amount_pkr || 0),
+        pkr_rate: Number(pkr_rate || 0),
+        service_description: service_description || "",
+        note: note || "",
+      });
+
+      const newAmountPaid = currentPaid + usdAmount;
+
+      const updateData: any = { amount_paid: newAmountPaid };
+      if (newAmountPaid >= total) {
+        updateData.status = "paid";
+      } else if (newAmountPaid > 0) {
+        updateData.status = "partial-paid";
+      }
+      if (next_due_date) {
+        updateData.due_date = next_due_date;
+      }
+
+      await storage.updateInvoice(invoiceId, updateData);
+
+      const updatedInvoice = await storage.getInvoice(invoiceId);
+      res.json({ payment, invoice: updatedInvoice });
     } catch (e) { res.status(400).json({ message: (e as Error).message }); }
   });
 

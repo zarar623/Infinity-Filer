@@ -27,6 +27,7 @@ export default function Invoices() {
   const statusColors: Record<string, string> = {
     paid: "default",
     pending: "secondary",
+    "partial-paid": "outline",
     overdue: "destructive",
     cancelled: "secondary",
   };
@@ -52,6 +53,7 @@ export default function Invoices() {
           <SelectContent>
             <SelectItem value="all">All Status</SelectItem>
             <SelectItem value="pending">Pending</SelectItem>
+            <SelectItem value="partial-paid">Partial Paid</SelectItem>
             <SelectItem value="paid">Paid</SelectItem>
             <SelectItem value="overdue">Overdue</SelectItem>
             <SelectItem value="cancelled">Cancelled</SelectItem>

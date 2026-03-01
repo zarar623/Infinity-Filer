@@ -49,7 +49,13 @@ shared/
 - Customer can be edited directly from order detail page
 - Service catalog with state-specific pricing
 - Bundle packages with discounts
-- Invoice creation and management
+- Invoice creation and management with mandatory due dates
+- Partial payment tracking with payment history
+- Per-service payment allocation and dual-currency (USD/PKR) payment entry
+- `invoice_payments` table tracks individual payments with USD/PKR amounts, exchange rate, service allocation, and notes
+- Invoice `amount_paid` column auto-updated; status auto-transitions: pending → partial-paid → paid
+- Server-side validation: payments must be positive and cannot exceed remaining balance
+- `markOverdueInvoices()` handles both `pending` and `partial-paid` invoices
 - Order tracking with notes, documents, and "What's Included" checklist
 - "What's Included" items tracked with pending/delivered status (red/green), notes, and file attachments per item
 - `includes_meta` JSONB column on orders table stores per-item status and notes

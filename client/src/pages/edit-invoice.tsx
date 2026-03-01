@@ -270,7 +270,7 @@ export default function EditInvoice() {
           <h1 className="text-2xl font-bold">Edit Invoice</h1>
           <Badge variant="secondary">{invoice.invoice_number}</Badge>
         </div>
-        <Button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !selectedCustomer}>
+        <Button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !selectedCustomer || !dueDate}>
           <Save className="h-4 w-4 mr-2" />
           {saveMutation.isPending ? "Saving..." : "Save Changes"}
         </Button>
@@ -514,8 +514,9 @@ export default function EditInvoice() {
             <CardHeader><CardTitle>Invoice Details</CardTitle></CardHeader>
             <CardContent className="space-y-3">
               <div>
-                <Label className="text-xs">Due Date</Label>
-                <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+                <Label className="text-xs">Due Date <span className="text-red-500">*</span></Label>
+                <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={!dueDate ? "border-red-500" : ""} required />
+                {!dueDate && <p className="text-[10px] text-red-500 mt-1">Due date is required</p>}
               </div>
               <div>
                 <Label className="text-xs">Notes</Label>
@@ -570,7 +571,7 @@ export default function EditInvoice() {
               <Button
                 className="w-full mt-4"
                 onClick={() => saveMutation.mutate()}
-                disabled={saveMutation.isPending || !selectedCustomer}
+                disabled={saveMutation.isPending || !selectedCustomer || !dueDate}
               >
                 <Save className="h-4 w-4 mr-2" />
                 {saveMutation.isPending ? "Saving..." : "Save Changes"}

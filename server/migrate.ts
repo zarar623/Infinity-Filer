@@ -256,6 +256,21 @@ export async function runMigrations() {
       ALTER TABLE order_documents ADD COLUMN IF NOT EXISTS linked_include TEXT DEFAULT '';
     `);
 
+    await client.query(`
+      ALTER TABLE invoices ADD COLUMN IF NOT EXISTS amount_paid NUMERIC DEFAULT 0;
+
+      CREATE TABLE IF NOT EXISTS invoice_payments (
+        id SERIAL PRIMARY KEY,
+        invoice_id INTEGER REFERENCES invoices(id) ON DELETE CASCADE,
+        amount_usd NUMERIC DEFAULT 0,
+        amount_pkr NUMERIC DEFAULT 0,
+        pkr_rate NUMERIC DEFAULT 0,
+        service_description TEXT DEFAULT '',
+        note TEXT DEFAULT '',
+        payment_date TIMESTAMPTZ DEFAULT NOW()
+      );
+    `);
+
     console.log("All tables created successfully");
 
     const { rows } = await client.query("SELECT COUNT(*) as count FROM company_settings");

@@ -58,6 +58,7 @@ shared/
 - `markOverdueInvoices()` handles both `pending` and `partial-paid` invoices
 - Customer verification documents — upload/preview/download/delete identity documents (Passport, CNIC, SSN, etc.) stored in Dropbox under `/InfinityFiler/Customers/{name}/Verification/`
 - `customer_documents` table with customer_id, file_name, document_name, dropbox_path
+- Per-service formation dates — each service in an order has its own formation date; LLC/C-Corp services include mandatory state selection; stored in `formation_dates` JSONB on orders table with `FormationDateEntry` interface (date, state, service_name, label); server-side deep merge prevents overwrites
 - Order activity log system — auto-tracks status changes, document uploads/deletions, note additions, include item status changes, and formation date updates
 - `order_activity_logs` table with action type, description, optional file attachment (Dropbox), and PKT timestamps
 - Manual activity logging with file attachment support via `/api/orders/:id/activity-logs`

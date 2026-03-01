@@ -17,7 +17,7 @@ import {
   MessageSquare, Paperclip, ChevronDown, ChevronUp, X, Activity,
   FileUp, RefreshCw, ClipboardList, AlertCircle, ShieldCheck
 } from "lucide-react";
-import type { Order, OrderNote, OrderDocument, OrderActivityLog, CustomerDocument, Invoice, InvoiceItem, InvoicePayment, Customer, IncludeMeta } from "@shared/schema";
+import type { Order, OrderNote, OrderDocument, OrderActivityLog, CustomerDocument, Invoice, InvoiceItem, InvoicePayment, Customer, IncludeMeta, FormationDateEntry } from "@shared/schema";
 import CustomerFormFields from "@/components/customer-form-fields";
 
 interface IncludeFile {
@@ -31,6 +31,37 @@ interface ServiceGroup {
   includes: string[];
   allDelivered: boolean;
   deliveredCount: number;
+  state: string;
+  category: string;
+}
+
+const US_STATES = [
+  "Alabama","Alaska","Arizona","Arkansas","California","Colorado","Connecticut","Delaware",
+  "Florida","Georgia","Hawaii","Idaho","Illinois","Indiana","Iowa","Kansas","Kentucky",
+  "Louisiana","Maine","Maryland","Massachusetts","Michigan","Minnesota","Mississippi",
+  "Missouri","Montana","Nebraska","Nevada","New Hampshire","New Jersey","New Mexico",
+  "New York","North Carolina","North Dakota","Ohio","Oklahoma","Oregon","Pennsylvania",
+  "Rhode Island","South Carolina","South Dakota","Tennessee","Texas","Utah","Vermont",
+  "Virginia","Washington","West Virginia","Wisconsin","Wyoming"
+];
+
+function getFormationLabel(serviceName: string): string {
+  const lower = serviceName.toLowerCase();
+  if (lower.includes("llc")) return "LLC Formation Date";
+  if (lower.includes("c-corp") || lower.includes("c corp") || lower.includes("ccorp")) return "C-Corp Formation Date";
+  if (lower.includes("itin")) return "ITIN Formation Date";
+  if (lower.includes("trademark")) return "Trademark Formation Date";
+  if (lower.includes("taxation") || lower.includes("tax")) return "Tax Filing Date";
+  if (lower.includes("banking") || lower.includes("bank")) return "Banking Setup Date";
+  if (lower.includes("uk ltd") || lower.includes("ltd")) return "UK Ltd Formation Date";
+  if (lower.includes("uk trademark")) return "UK Trademark Date";
+  const shortName = serviceName.split(" - ")[0] || serviceName;
+  return `${shortName} Formation Date`;
+}
+
+function needsStateSelection(serviceName: string): boolean {
+  const lower = serviceName.toLowerCase();
+  return lower.includes("llc") || lower.includes("c-corp") || lower.includes("c corp") || lower.includes("ccorp");
 }
 
 export default function OrderDetail() {
@@ -384,6 +415,8 @@ export default function OrderDetail() {
             includes: incs,
             allDelivered: incs.length > 0 && delivered === incs.length,
             deliveredCount: delivered,
+            state: item.state || "",
+            category: item.description.split(" - ")[0] || item.description,
           };
         })
     : includesArr.length > 0
@@ -393,8 +426,29 @@ export default function OrderDetail() {
           includes: includesArr,
           allDelivered: includesArr.length > 0 && deliveredCount === includesArr.length,
           deliveredCount,
+          state: order.state || "",
+          category: order.service_type || "Services",
         }]
       : [];
+
+  const formationDates: Record<string, FormationDateEntry> = order.formation_dates || {};
+
+  const formationServiceItems = invoiceItems.length > 0
+    ? invoiceItems.map((item, idx) => ({
+        key: `svc-${item.id || idx}`,
+        name: item.description,
+        state: item.state || "",
+      }))
+    : order.service_type
+      ? [{ key: "svc-fallback", name: order.service_type, state: order.state || "" }]
+      : [];
+
+  const updateFormationDate = (sgKey: string, sgName: string, field: "date" | "state", value: string) => {
+    const label = getFormationLabel(sgName);
+    const current = formationDates[sgKey] || { date: "", state: "", service_name: sgName, label };
+    const updatedEntry = { ...current, [field]: value, service_name: sgName, label };
+    updateMutation.mutate({ formation_dates: { [sgKey]: updatedEntry } });
+  };
 
   const totalGroupIncludes = serviceGroups.reduce((sum, sg) => sum + sg.includes.length, 0);
   const totalGroupDelivered = serviceGroups.reduce((sum, sg) => sum + sg.deliveredCount, 0);
@@ -479,10 +533,50 @@ export default function OrderDetail() {
               </Link>
             </div>
             <div><p className="text-xs text-muted-foreground">Created</p><p className="text-sm">{new Date(order.created_at).toLocaleDateString()}</p></div>
-            <div>
-              <Label className="text-xs">Formation Date</Label>
-              <Input type="date" value={order.formation_date || ""} onChange={(e) => updateMutation.mutate({ formation_date: e.target.value })} data-testid="input-formation-date" />
-            </div>
+
+            {formationServiceItems.length > 0 ? (
+              <div className="border-t pt-3 space-y-3">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Formation Dates</p>
+                {formationServiceItems.map(svc => {
+                  const entry = formationDates[svc.key] || { date: "", state: svc.state || "", service_name: svc.name, label: getFormationLabel(svc.name) };
+                  const showState = needsStateSelection(svc.name);
+                  return (
+                    <div key={`fd-${svc.key}`} className="space-y-1.5 p-2.5 rounded-md bg-accent/30 border">
+                      <Label className="text-xs font-medium">{getFormationLabel(svc.name)}</Label>
+                      <Input
+                        type="date"
+                        value={entry.date || ""}
+                        onChange={(e) => updateFormationDate(svc.key, svc.name, "date", e.target.value)}
+                        className="h-8 text-sm"
+                      />
+                      {showState && (
+                        <div>
+                          <Label className="text-[10px] text-muted-foreground">State of Formation <span className="text-red-500">*</span></Label>
+                          <Select
+                            value={entry.state || svc.state || ""}
+                            onValueChange={(val) => updateFormationDate(svc.key, svc.name, "state", val)}
+                          >
+                            <SelectTrigger className="h-8 text-xs">
+                              <SelectValue placeholder="Select state" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {US_STATES.map(s => (
+                                <SelectItem key={s} value={s}>{s}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div>
+                <Label className="text-xs">Formation Date</Label>
+                <Input type="date" value={order.formation_date || ""} onChange={(e) => updateMutation.mutate({ formation_date: e.target.value })} data-testid="input-formation-date" />
+              </div>
+            )}
           </CardContent>
         </Card>
 

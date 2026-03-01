@@ -189,6 +189,13 @@ export interface IncludeMeta {
   note: string;
 }
 
+export interface FormationDateEntry {
+  date: string;
+  state: string;
+  service_name: string;
+  label: string;
+}
+
 export interface Order {
   id: number;
   order_number: string;
@@ -201,6 +208,7 @@ export interface Order {
   state: string;
   status: string;
   formation_date: string;
+  formation_dates: Record<string, FormationDateEntry>;
   includes: string[];
   includes_meta: Record<string, IncludeMeta>;
   referral_name: string;

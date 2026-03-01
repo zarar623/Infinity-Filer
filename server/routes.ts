@@ -397,6 +397,17 @@ export async function registerRoutes(
     try {
       const orderId = Number(req.params.id);
       const oldOrder = await storage.getOrder(orderId);
+
+      if (req.body.formation_dates && oldOrder) {
+        const existing = oldOrder.formation_dates || {};
+        const incoming = req.body.formation_dates;
+        const merged: Record<string, any> = { ...existing };
+        for (const key of Object.keys(incoming)) {
+          merged[key] = { ...(existing[key] || {}), ...incoming[key] };
+        }
+        req.body.formation_dates = merged;
+      }
+
       const data = await storage.updateOrder(orderId, req.body);
 
       if (oldOrder && data) {
@@ -407,12 +418,34 @@ export async function registerRoutes(
             description: `Status changed from "${oldOrder.status}" to "${req.body.status}"`,
           });
         }
-        if (req.body.formation_date && req.body.formation_date !== oldOrder.formation_date) {
+        if (req.body.formation_date !== undefined && req.body.formation_date !== oldOrder.formation_date) {
           await storage.createOrderActivityLog({
             order_id: orderId,
             action: "formation_date",
             description: `Formation date ${req.body.formation_date ? `set to ${req.body.formation_date}` : "cleared"}`,
           });
+        }
+        if (req.body.formation_dates) {
+          const oldDates = oldOrder.formation_dates || {};
+          const newDates = req.body.formation_dates || {};
+          for (const key of Object.keys(newDates)) {
+            const oldEntry = oldDates[key];
+            const newEntry = newDates[key];
+            if (!oldEntry || oldEntry.date !== newEntry.date || oldEntry.state !== newEntry.state) {
+              const parts = [];
+              if (!oldEntry || oldEntry.date !== newEntry.date) {
+                parts.push(newEntry.date ? `date set to ${newEntry.date}` : "date cleared");
+              }
+              if (!oldEntry || oldEntry.state !== newEntry.state) {
+                parts.push(newEntry.state ? `state set to ${newEntry.state}` : "state cleared");
+              }
+              await storage.createOrderActivityLog({
+                order_id: orderId,
+                action: "formation_date",
+                description: `${newEntry.label || key}: ${parts.join(", ")}`,
+              });
+            }
+          }
         }
         if (req.body.includes_meta) {
           const oldMeta = oldOrder.includes_meta || {};

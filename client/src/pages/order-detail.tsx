@@ -15,9 +15,10 @@ import {
   ArrowLeft, Plus, FileText, StickyNote, Calendar, Download, Trash2,
   Upload, CloudOff, Cloud, Eye, Pencil, CheckCircle2, Clock,
   MessageSquare, Paperclip, ChevronDown, ChevronUp, X, Activity,
-  FileUp, RefreshCw, ClipboardList, AlertCircle, ShieldCheck
+  FileUp, RefreshCw, ClipboardList, AlertCircle, ShieldCheck, Mail,
+  Send, ExternalLink, Shield, History
 } from "lucide-react";
-import type { Order, OrderNote, OrderDocument, OrderActivityLog, CustomerDocument, Invoice, InvoiceItem, InvoicePayment, Customer, IncludeMeta, FormationDateEntry, ComplianceRecord } from "@shared/schema";
+import type { Order, OrderNote, OrderDocument, OrderActivityLog, CustomerDocument, Invoice, InvoiceItem, InvoicePayment, Customer, IncludeMeta, FormationDateEntry, ComplianceRecord, ComplianceDocument, ComplianceHistory } from "@shared/schema";
 import CustomerFormFields from "@/components/customer-form-fields";
 
 interface IncludeFile {
@@ -912,97 +913,23 @@ export default function OrderDetail() {
           {complianceRecords.length > 0 && (
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <AlertCircle className="h-4 w-4" />
-                    Compliance
-                  </div>
-                  <Link href="/compliance">
-                    <Button variant="outline" size="sm" className="h-6 px-2 text-[10px]">
-                      <ShieldCheck className="h-3 w-3 mr-1" />View All
-                    </Button>
-                  </Link>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <ShieldCheck className="h-4 w-4" />
+                  Compliance
                 </CardTitle>
               </CardHeader>
-              <CardContent className="pt-0 space-y-3">
+              <CardContent className="pt-0 space-y-4">
                 {complianceRecords.map((cr) => (
-                  <div key={cr.id} className="rounded-lg border p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0 font-mono">CR-{cr.id}</Badge>
-                        <span className="text-sm font-medium truncate">{cr.service_name}</span>
-                        {cr.llc_type && (
-                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0 border-purple-300 text-purple-700 bg-purple-50 dark:border-purple-700 dark:text-purple-400 dark:bg-purple-950/20">
-                            {cr.llc_type === "single-member" ? "Single-Member" : "Multi-Member"}
-                          </Badge>
-                        )}
-                      </div>
-                      {cr.state && <Badge variant="secondary" className="text-[10px] shrink-0">{cr.state}</Badge>}
-                    </div>
-                    {cr.formation_date && (
-                      <p className="text-xs text-muted-foreground">Formation: {new Date(cr.formation_date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>
-                    )}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div className="p-2 rounded-md bg-accent/30 border">
-                        <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">Annual Report</p>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs">{cr.annual_report_due || "Not set"}</span>
-                          <div className="flex items-center gap-1">
-                            <Badge
-                              variant={cr.annual_report_status === "submitted" ? "default" : "secondary"}
-                              className={`text-[10px] ${cr.annual_report_status === "submitted" ? "bg-emerald-100 text-emerald-800 border-emerald-200" : cr.annual_report_status === "overdue" ? "bg-red-100 text-red-800 border-red-200" : ""}`}
-                            >
-                              {cr.annual_report_status}
-                            </Badge>
-                            {cr.annual_report_status === "pending" && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-5 px-1.5 text-[10px] border-emerald-300 text-emerald-700 hover:bg-emerald-50"
-                                onClick={() => {
-                                  setMarkSubmittedRecord(cr);
-                                  setMarkSubmittedType("annual_report");
-                                  setMarkSubmittedDialogOpen(true);
-                                }}
-                                disabled={updateComplianceMutation.isPending}
-                              >
-                                <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" />Mark Submitted
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="p-2 rounded-md bg-accent/30 border">
-                        <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">Federal Tax {cr.llc_type === "multi-member" ? "(Due Mar 15)" : "(Due Apr 15)"}</p>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs">{cr.federal_tax_due || "Not set"}</span>
-                          <div className="flex items-center gap-1">
-                            <Badge
-                              variant={cr.federal_tax_status === "submitted" ? "default" : "secondary"}
-                              className={`text-[10px] ${cr.federal_tax_status === "submitted" ? "bg-emerald-100 text-emerald-800 border-emerald-200" : cr.federal_tax_status === "overdue" ? "bg-red-100 text-red-800 border-red-200" : ""}`}
-                            >
-                              {cr.federal_tax_status}
-                            </Badge>
-                            {cr.federal_tax_status === "pending" && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-5 px-1.5 text-[10px] border-emerald-300 text-emerald-700 hover:bg-emerald-50"
-                                onClick={() => {
-                                  setMarkSubmittedRecord(cr);
-                                  setMarkSubmittedType("federal_tax");
-                                  setMarkSubmittedDialogOpen(true);
-                                }}
-                                disabled={updateComplianceMutation.isPending}
-                              >
-                                <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" />Mark Submitted
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+                  <OrderComplianceDetail
+                    key={cr.id}
+                    record={cr}
+                    onMarkSubmitted={(type) => {
+                      setMarkSubmittedRecord(cr);
+                      setMarkSubmittedType(type);
+                      setMarkSubmittedDialogOpen(true);
+                    }}
+                    isPending={updateComplianceMutation.isPending}
+                  />
                 ))}
               </CardContent>
             </Card>
@@ -1617,6 +1544,280 @@ export default function OrderDetail() {
           </div>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+const WHATSAPP_NUMBER = "923203682461";
+
+function getDaysRemaining(dateStr: string): number {
+  if (!dateStr) return Infinity;
+  const due = new Date(dateStr);
+  const now = new Date();
+  return Math.ceil((due.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+}
+
+function getDueBadge(dateStr: string, status: string) {
+  if (status === "submitted") return <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px]">Submitted</Badge>;
+  const days = getDaysRemaining(dateStr);
+  if (days < 0) return <Badge variant="destructive" className="text-[10px]">Overdue ({Math.abs(days)}d)</Badge>;
+  if (days <= 30) return <Badge className="bg-red-100 text-red-800 border-red-300 text-[10px] animate-pulse">Due in {days}d</Badge>;
+  if (days <= 60) return <Badge className="bg-amber-100 text-amber-800 border-amber-200 text-[10px]">Due in {days}d</Badge>;
+  return <Badge variant="outline" className="text-[10px]">{days}d remaining</Badge>;
+}
+
+function OrderComplianceDetail({
+  record,
+  onMarkSubmitted,
+  isPending,
+}: {
+  record: ComplianceRecord;
+  onMarkSubmitted: (type: "annual_report" | "federal_tax") => void;
+  isPending: boolean;
+}) {
+  const { toast } = useToast();
+  const [expanded, setExpanded] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const llcLabel = record.llc_type === "single-member" ? "Single-Member" : record.llc_type === "multi-member" ? "Multi-Member" : "";
+  const arDays = getDaysRemaining(record.annual_report_due);
+  const ftDays = getDaysRemaining(record.federal_tax_due);
+  const isUrgent = (arDays <= 30 && record.annual_report_status === "pending") || (ftDays <= 30 && record.federal_tax_status === "pending");
+  const isOverdue = (arDays < 0 && record.annual_report_status === "pending") || (ftDays < 0 && record.federal_tax_status === "pending");
+
+  const { data: docs = [] } = useQuery<ComplianceDocument[]>({
+    queryKey: [`/api/compliance-records/${record.id}/documents`],
+    enabled: expanded,
+  });
+
+  const { data: history = [] } = useQuery<ComplianceHistory[]>({
+    queryKey: [`/api/compliance-records/${record.id}/history`],
+    enabled: expanded,
+  });
+
+  const { data: reminders = [] } = useQuery<any[]>({
+    queryKey: ["/api/reminders"],
+    enabled: expanded,
+    select: (data: any[]) => data.filter((r: any) => r.order_id === record.order_id),
+  });
+
+  const uploadDocMutation = useMutation({
+    mutationFn: async ({ file, documentName }: { file: File; documentName: string }) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("document_name", documentName);
+      formData.append("document_type", "");
+      const res = await fetch(`/api/compliance-records/${record.id}/documents`, { method: "POST", body: formData });
+      if (!res.ok) throw new Error((await res.json()).message);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [`/api/compliance-records/${record.id}/documents`] });
+      toast({ title: "Document uploaded" });
+    },
+    onError: (e) => toast({ title: "Upload failed", description: e.message, variant: "destructive" }),
+  });
+
+  const deleteDocMutation = useMutation({
+    mutationFn: async (docId: number) => {
+      await apiRequest("DELETE", `/api/compliance-documents/${docId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [`/api/compliance-records/${record.id}/documents`] });
+      toast({ title: "Document deleted" });
+    },
+  });
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const name = file.name.replace(/\.[^/.]+$/, "");
+    uploadDocMutation.mutate({ file, documentName: name });
+    e.target.value = "";
+  };
+
+  return (
+    <div className={`rounded-lg border transition-all ${isOverdue ? "border-red-400 bg-red-50/30" : isUrgent ? "border-amber-400 bg-amber-50/30" : ""}`}>
+      <div className="p-3 cursor-pointer" onClick={() => setExpanded(!expanded)}>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 min-w-0">
+            <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0 font-mono">CR-{record.id}</Badge>
+            <span className="text-sm font-medium truncate">{record.service_name}</span>
+            {llcLabel && (
+              <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0 border-purple-300 text-purple-700 bg-purple-50">
+                {llcLabel}
+              </Badge>
+            )}
+            {isOverdue && <Badge variant="destructive" className="text-[10px]">OVERDUE</Badge>}
+            {isUrgent && !isOverdue && <Badge className="text-[10px] bg-red-100 text-red-800 border-red-300">URGENT</Badge>}
+          </div>
+          <div className="flex items-center gap-2">
+            {record.state && <Badge variant="secondary" className="text-[10px] shrink-0">{record.state}</Badge>}
+            {expanded ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
+          </div>
+        </div>
+        {record.formation_date && (
+          <p className="text-xs text-muted-foreground mt-1">Formation: {new Date(record.formation_date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>
+        )}
+        <div className="flex items-center gap-4 mt-2 flex-wrap">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] font-medium text-muted-foreground">AR:</span>
+            {record.annual_report_due ? getDueBadge(record.annual_report_due, record.annual_report_status) : <span className="text-[10px] text-muted-foreground">N/A</span>}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] font-medium text-muted-foreground">FT:</span>
+            {record.federal_tax_due ? getDueBadge(record.federal_tax_due, record.federal_tax_status) : <span className="text-[10px] text-muted-foreground">N/A</span>}
+          </div>
+        </div>
+      </div>
+
+      {expanded && (
+        <div className="border-t px-3 pb-3 space-y-3 pt-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="p-2.5 rounded-md bg-accent/30 border space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Annual Report</p>
+                {record.annual_report_due && getDueBadge(record.annual_report_due, record.annual_report_status)}
+              </div>
+              <p className="text-xs">Due: {record.annual_report_due || "Not set"}</p>
+              {record.annual_report_due && record.annual_report_status === "pending" && (
+                <div className="flex gap-1 flex-wrap">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-5 px-1.5 text-[10px] border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                    onClick={() => onMarkSubmitted("annual_report")}
+                    disabled={isPending}
+                  >
+                    <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" />Mark Submitted
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-5 px-1.5 text-[10px] text-green-700 border-green-300 hover:bg-green-50"
+                    onClick={() => {
+                      const msg = encodeURIComponent(`Annual Report Reminder for ${record.company_name} - Due: ${record.annual_report_due}`);
+                      window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${msg}`, "_blank");
+                    }}
+                  >
+                    <MessageSquare className="h-2.5 w-2.5 mr-0.5" />WhatsApp
+                  </Button>
+                </div>
+              )}
+            </div>
+            <div className="p-2.5 rounded-md bg-accent/30 border space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Federal Tax {record.llc_type === "multi-member" ? "(Mar 15)" : "(Apr 15)"}</p>
+                {record.federal_tax_due && getDueBadge(record.federal_tax_due, record.federal_tax_status)}
+              </div>
+              <p className="text-xs">Due: {record.federal_tax_due || "Not set"}</p>
+              {record.federal_tax_due && record.federal_tax_status === "pending" && (
+                <div className="flex gap-1 flex-wrap">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-5 px-1.5 text-[10px] border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                    onClick={() => onMarkSubmitted("federal_tax")}
+                    disabled={isPending}
+                  >
+                    <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" />Mark Submitted
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-5 px-1.5 text-[10px] text-green-700 border-green-300 hover:bg-green-50"
+                    onClick={() => {
+                      const msg = encodeURIComponent(`Federal Tax Reminder for ${record.company_name} - Due: ${record.federal_tax_due}`);
+                      window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${msg}`, "_blank");
+                    }}
+                  >
+                    <MessageSquare className="h-2.5 w-2.5 mr-0.5" />WhatsApp
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-muted/50 rounded-lg p-2.5 text-xs space-y-1">
+            <div className="flex justify-between"><span className="text-muted-foreground">Reminders Sent</span><span className="font-medium">{record.reminder_count}</span></div>
+            {record.last_reminder_sent && <div className="flex justify-between"><span className="text-muted-foreground">Last Sent</span><span>{new Date(record.last_reminder_sent).toLocaleDateString()}</span></div>}
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-semibold flex items-center gap-1"><FileText className="h-3 w-3" />Documents</h4>
+              <Button size="sm" variant="outline" className="h-6 text-[10px] px-2" onClick={() => fileInputRef.current?.click()}>
+                <Upload className="h-2.5 w-2.5 mr-0.5" />Upload
+              </Button>
+              <input ref={fileInputRef} type="file" className="hidden" onChange={handleFileUpload} />
+            </div>
+            {docs.length === 0 ? (
+              <p className="text-[10px] text-muted-foreground text-center py-2">No compliance documents</p>
+            ) : (
+              <div className="space-y-1">
+                {docs.map(doc => (
+                  <div key={doc.id} className="flex items-center justify-between bg-accent/30 rounded p-1.5 text-xs">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <FileText className="h-3 w-3 text-muted-foreground shrink-0" />
+                      <span className="truncate">{doc.document_name || doc.file_name}</span>
+                      {doc.document_type && <Badge variant="outline" className="text-[9px] px-1 py-0">{doc.document_type}</Badge>}
+                    </div>
+                    <div className="flex gap-0.5 shrink-0">
+                      <Button size="sm" variant="ghost" className="h-5 w-5 p-0" onClick={() => window.open(`/api/compliance-documents/${doc.id}/download`, "_blank")}>
+                        <Download className="h-2.5 w-2.5" />
+                      </Button>
+                      <Button size="sm" variant="ghost" className="h-5 w-5 p-0 text-destructive" onClick={() => { if (confirm("Delete this document?")) deleteDocMutation.mutate(doc.id); }}>
+                        <Trash2 className="h-2.5 w-2.5" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {history.length > 0 && (
+            <div className="space-y-2">
+              <h4 className="text-xs font-semibold flex items-center gap-1"><History className="h-3 w-3" />Compliance History</h4>
+              <div className="space-y-1">
+                {history.map(h => (
+                  <div key={h.id} className="flex items-center justify-between bg-emerald-50 rounded p-1.5 text-xs border border-emerald-200">
+                    <div className="flex items-center gap-1.5">
+                      <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                      <span className="font-medium text-emerald-800">{h.year} {h.type}</span>
+                    </div>
+                    <span className="text-emerald-600 text-[10px]">{h.completed_at ? new Date(h.completed_at).toLocaleDateString() : h.status}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {reminders.length > 0 && (
+            <div className="space-y-2">
+              <h4 className="text-xs font-semibold flex items-center gap-1"><Mail className="h-3 w-3" />Reminders ({reminders.length})</h4>
+              <div className="space-y-1">
+                {reminders.slice(0, 5).map((r: any) => {
+                  const dueDate = new Date(r.due_date);
+                  const daysUntil = Math.ceil((dueDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+                  const isUrgent = r.status === "pending" && daysUntil >= 0 && daysUntil <= 30;
+                  return (
+                    <div key={r.id} className={`flex items-center justify-between rounded p-1.5 text-xs border ${isUrgent ? "bg-red-50 border-red-200" : "bg-accent/30"}`}>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Badge variant={r.status === "completed" ? "default" : r.status === "pending" ? "secondary" : "outline"} className="text-[9px] px-1 py-0">{r.status}</Badge>
+                        <span className="truncate">{r.title}</span>
+                      </div>
+                      <span className={`text-[10px] shrink-0 ${isUrgent ? "text-red-600 font-medium" : "text-muted-foreground"}`}>
+                        {dueDate.toLocaleDateString()}
+                      </span>
+                    </div>
+                  );
+                })}
+                {reminders.length > 5 && <p className="text-[10px] text-muted-foreground text-center">+{reminders.length - 5} more</p>}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -113,6 +113,7 @@ npm run db:push   # Push schema changes to Supabase
   - Statuses: 'pending' | 'submitted'
   - When annual report OR federal tax marked 'submitted', auto-advances to next year's correct deadline and resets to 'pending'
   - Mark Submitted dialog available on both Order page and Compliance page with optional doc upload
+  - **Order Detail Compliance**: Self-contained `OrderComplianceDetail` component — no "View All" link; shows only that order's compliance records with expandable details including due date badges, document upload/download/delete, compliance history, reminders, and WhatsApp quick-send — all scoped to the specific order
 - **Auto Reminders**: `generateComplianceReminders()` runs on dashboard load AND after compliance record creation
   - Creates 3 reminders per compliance item: 60 days, 30 days, and 14 days before due date
   - Uniqueness keyed by type + order_id + due_date + title (prevents duplicates)

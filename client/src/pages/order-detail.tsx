@@ -18,8 +18,11 @@ import {
   FileUp, RefreshCw, ClipboardList, AlertCircle, ShieldCheck, Mail,
   Send, ExternalLink, Shield, History
 } from "lucide-react";
-import type { Order, OrderNote, OrderDocument, OrderActivityLog, CustomerDocument, Invoice, InvoiceItem, InvoicePayment, Customer, IncludeMeta, FormationDateEntry, ComplianceRecord, ComplianceDocument, ComplianceHistory } from "@shared/schema";
+import { Textarea } from "@/components/ui/textarea";
+import type { Order, OrderNote, OrderDocument, OrderActivityLog, CustomerDocument, Invoice, InvoiceItem, InvoicePayment, Customer, IncludeMeta, FormationDateEntry, ComplianceRecord, ComplianceDocument, ComplianceHistory, SmtpAccount } from "@shared/schema";
 import CustomerFormFields from "@/components/customer-form-fields";
+
+const WHATSAPP_NUMBER = "923203682461";
 
 interface IncludeFile {
   file: File;
@@ -99,6 +102,11 @@ export default function OrderDetail() {
   const [markSubmittedType, setMarkSubmittedType] = useState<"annual_report" | "federal_tax">("federal_tax");
   const [markSubmittedFile, setMarkSubmittedFile] = useState<File | null>(null);
 
+  const [contactEmailOpen, setContactEmailOpen] = useState(false);
+  const [contactSmtp, setContactSmtp] = useState<number>(0);
+  const [contactSubject, setContactSubject] = useState("");
+  const [contactBody, setContactBody] = useState("");
+
   const { data: order, isLoading } = useQuery<Order>({ queryKey: [`/api/orders/${id}`], enabled: !!id });
   const { data: notes = [] } = useQuery<OrderNote[]>({ queryKey: [`/api/orders/${id}/notes`], enabled: !!id });
   const { data: documents = [] } = useQuery<OrderDocument[]>({ queryKey: [`/api/orders/${id}/documents`], enabled: !!id });
@@ -133,6 +141,7 @@ export default function OrderDetail() {
     queryKey: [`/api/orders/${id}/compliance`],
     enabled: !!id,
   });
+  const { data: smtpAccounts = [] } = useQuery<SmtpAccount[]>({ queryKey: ["/api/smtp-accounts"] });
 
   const includesMeta: Record<string, IncludeMeta> = order?.includes_meta || {};
 
@@ -177,6 +186,50 @@ export default function OrderDetail() {
     },
     onError: (e) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
+
+  const contactEmailMutation = useMutation({
+    mutationFn: async () => {
+      if (!customer?.email) throw new Error("Customer has no email address");
+      if (!contactSmtp) throw new Error("Please select an SMTP account");
+      await apiRequest("POST", "/api/send-email", {
+        smtp_account_id: contactSmtp,
+        to_emails: [customer.email],
+        subject: contactSubject,
+        body: contactBody,
+      });
+    },
+    onSuccess: () => {
+      toast({ title: "Email sent successfully" });
+      setContactEmailOpen(false);
+      setContactSubject("");
+      setContactBody("");
+    },
+    onError: (e) => toast({ title: "Failed to send email", description: e.message, variant: "destructive" }),
+  });
+
+  const openContactEmail = () => {
+    const defaultAccount = smtpAccounts.find(a => a.is_default) || smtpAccounts[0];
+    setContactSmtp(defaultAccount?.id || 0);
+    setContactSubject(`Regarding Your Order ${order?.order_number || ""} - ${order?.company_name || ""}`);
+    setContactBody(
+      `Dear ${order?.customer_name || ""},\n\n` +
+      `This is regarding your order ${order?.order_number || ""} for ${order?.company_name || ""}.\n\n` +
+      `Services: ${order?.service_type?.replace(/\|/g, ", ") || ""}\n\n` +
+      `\n\nBest regards,\nInfinity Filer`
+    );
+    setContactEmailOpen(true);
+  };
+
+  const openContactWhatsApp = () => {
+    const phone = customer?.phone?.replace(/[^0-9]/g, "") || "";
+    const whatsappPhone = phone.startsWith("0") ? "92" + phone.slice(1) : phone.startsWith("92") ? phone : phone;
+    const msg = encodeURIComponent(
+      `Hi ${order?.customer_name || ""},\n\n` +
+      `This is from Infinity Filer regarding your order ${order?.order_number || ""} for ${order?.company_name || ""}.\n\n` +
+      `Services: ${order?.service_type?.replace(/\|/g, ", ") || ""}`
+    );
+    window.open(`https://wa.me/${whatsappPhone}?text=${msg}`, "_blank");
+  };
 
   const noteMutation = useMutation({
     mutationFn: async () => {
@@ -685,6 +738,42 @@ export default function OrderDetail() {
               </Link>
             </div>
             <div><p className="text-xs text-muted-foreground">Created</p><p className="text-sm">{new Date(order.created_at).toLocaleDateString()}</p></div>
+
+            {customer && (
+              <div className="border-t pt-3 space-y-2">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Contact Customer</p>
+                {customer.email && (
+                  <p className="text-xs text-muted-foreground flex items-center gap-1">
+                    <Mail className="h-3 w-3" />{customer.email}
+                  </p>
+                )}
+                {customer.phone && (
+                  <p className="text-xs text-muted-foreground flex items-center gap-1">
+                    <MessageSquare className="h-3 w-3" />{customer.phone}
+                  </p>
+                )}
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="flex-1 text-xs h-8"
+                    onClick={openContactEmail}
+                    disabled={!customer.email || smtpAccounts.length === 0}
+                  >
+                    <Mail className="h-3 w-3 mr-1" />Email
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="flex-1 text-xs h-8 text-green-700 border-green-300 hover:bg-green-50"
+                    onClick={openContactWhatsApp}
+                    disabled={!customer.phone}
+                  >
+                    <MessageSquare className="h-3 w-3 mr-1" />WhatsApp
+                  </Button>
+                </div>
+              </div>
+            )}
 
             {formationServiceItems.length > 0 ? (
               <div className="border-t pt-3 space-y-3">
@@ -1544,11 +1633,55 @@ export default function OrderDetail() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <Dialog open={contactEmailOpen} onOpenChange={setContactEmailOpen}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><Mail className="h-5 w-5" />Contact Customer via Email</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="bg-muted/50 rounded-lg p-3 text-sm space-y-1">
+              <p><span className="font-medium">To:</span> {customer?.email}</p>
+              <p><span className="font-medium">Customer:</span> {order?.customer_name} ({order?.company_name})</p>
+              <p><span className="font-medium">Order:</span> {order?.order_number}</p>
+            </div>
+
+            <div>
+              <Label>SMTP Account</Label>
+              <Select value={String(contactSmtp)} onValueChange={(v) => setContactSmtp(Number(v))}>
+                <SelectTrigger><SelectValue placeholder="Select SMTP account" /></SelectTrigger>
+                <SelectContent>
+                  {smtpAccounts.map(a => (
+                    <SelectItem key={a.id} value={String(a.id)}>{a.name} ({a.email})</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div>
+              <Label>Subject</Label>
+              <Input value={contactSubject} onChange={(e) => setContactSubject(e.target.value)} />
+            </div>
+
+            <div>
+              <Label>Message</Label>
+              <Textarea rows={10} value={contactBody} onChange={(e) => setContactBody(e.target.value)} />
+            </div>
+
+            <Button
+              className="w-full"
+              onClick={() => contactEmailMutation.mutate()}
+              disabled={contactEmailMutation.isPending || !contactSmtp || !contactSubject}
+            >
+              <Send className="h-4 w-4 mr-2" />
+              {contactEmailMutation.isPending ? "Sending..." : "Send Email"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
-
-const WHATSAPP_NUMBER = "923203682461";
 
 function getDaysRemaining(dateStr: string): number {
   if (!dateStr) return Infinity;

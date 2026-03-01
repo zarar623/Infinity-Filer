@@ -2,7 +2,7 @@ import { supabase } from "./supabase";
 import type {
   Customer, InsertCustomer, Service, InsertService,
   Invoice, InsertInvoice, InvoiceItem, Order, OrderNote,
-  OrderDocument, OrderActivityLog, Reminder, SmtpAccount, InsertSmtp,
+  OrderDocument, OrderActivityLog, CustomerDocument, Reminder, SmtpAccount, InsertSmtp,
   EmailLog, CompanySettings, BundlePackage, BundleItem,
   InvoicePayment
 } from "@shared/schema";
@@ -43,6 +43,10 @@ export interface IStorage {
   getOrderDocuments(orderId: number): Promise<OrderDocument[]>;
   createOrderDocument(data: Partial<OrderDocument>): Promise<OrderDocument>;
   deleteOrderDocument(id: number): Promise<void>;
+
+  getCustomerDocuments(customerId: number): Promise<CustomerDocument[]>;
+  createCustomerDocument(data: Partial<CustomerDocument>): Promise<CustomerDocument>;
+  deleteCustomerDocument(id: number): Promise<void>;
 
   getOrderActivityLogs(orderId: number): Promise<OrderActivityLog[]>;
   createOrderActivityLog(data: Partial<OrderActivityLog>): Promise<OrderActivityLog>;
@@ -337,6 +341,31 @@ export class SupabaseStorage implements IStorage {
 
   async deleteOrderDocument(id: number): Promise<void> {
     const { error } = await supabase.from("order_documents").delete().eq("id", id);
+    if (error) throw error;
+  }
+
+  async getCustomerDocuments(customerId: number): Promise<CustomerDocument[]> {
+    const { data, error } = await supabase
+      .from("customer_documents")
+      .select("*")
+      .eq("customer_id", customerId)
+      .order("uploaded_at", { ascending: false });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async createCustomerDocument(input: Partial<CustomerDocument>): Promise<CustomerDocument> {
+    const { data, error } = await supabase
+      .from("customer_documents")
+      .insert(input)
+      .select()
+      .single();
+    if (error) throw error;
+    return data;
+  }
+
+  async deleteCustomerDocument(id: number): Promise<void> {
+    const { error } = await supabase.from("customer_documents").delete().eq("id", id);
     if (error) throw error;
   }
 

@@ -56,6 +56,8 @@ shared/
 - Invoice `amount_paid` column auto-updated; status auto-transitions: pending → partial-paid → paid
 - Server-side validation: payments must be positive and cannot exceed remaining balance
 - `markOverdueInvoices()` handles both `pending` and `partial-paid` invoices
+- Customer verification documents — upload/preview/download/delete identity documents (Passport, CNIC, SSN, etc.) stored in Dropbox under `/InfinityFiler/Customers/{name}/Verification/`
+- `customer_documents` table with customer_id, file_name, document_name, dropbox_path
 - Order activity log system — auto-tracks status changes, document uploads/deletions, note additions, include item status changes, and formation date updates
 - `order_activity_logs` table with action type, description, optional file attachment (Dropbox), and PKT timestamps
 - Manual activity logging with file attachment support via `/api/orders/:id/activity-logs`

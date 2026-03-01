@@ -281,6 +281,103 @@ export async function registerRoutes(
     } catch (e) { res.status(400).json({ message: (e as Error).message }); }
   });
 
+  app.get("/api/customers/:id/documents", async (req, res) => {
+    try {
+      const data = await storage.getCustomerDocuments(Number(req.params.id));
+      res.json(data);
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
+  app.post("/api/customers/:id/documents", upload.single("file"), async (req, res) => {
+    try {
+      if (!req.file) return res.status(400).json({ message: "No file provided" });
+
+      const connected = await isDropboxConnected();
+      if (!connected) {
+        return res.status(400).json({ message: "Dropbox is not connected. Please connect Dropbox in Settings before uploading documents." });
+      }
+
+      const customerId = Number(req.params.id);
+      const documentName = req.body.document_name || req.file.originalname;
+      const originalName = req.file.originalname;
+      const ext = path.extname(originalName);
+      const sanitizedName = documentName.replace(/[^a-zA-Z0-9_\-\s.]/g, "").trim();
+      const dropboxFileName = sanitizedName.endsWith(ext) ? sanitizedName : `${sanitizedName}${ext}`;
+
+      const customer = await storage.getCustomer(customerId);
+      const folderName = customer
+        ? `${customer.company_name || customer.individual_name || "Unknown"}`.replace(/[^a-zA-Z0-9_\-\s]/g, "")
+        : `Customer-${customerId}`;
+      const dropboxPath = `/InfinityFiler/Customers/${folderName}/Verification/${dropboxFileName}`;
+
+      const result = await uploadToDropbox(req.file.buffer, dropboxPath);
+
+      const doc = await storage.createCustomerDocument({
+        customer_id: customerId,
+        file_name: originalName,
+        document_name: sanitizedName,
+        file_path: result.path,
+        dropbox_path: result.path,
+      });
+      res.json(doc);
+    } catch (e) { res.status(400).json({ message: (e as Error).message }); }
+  });
+
+  app.get("/api/customers/:customerId/documents/:docId/download", async (req, res) => {
+    try {
+      const docs = await storage.getCustomerDocuments(Number(req.params.customerId));
+      const doc = docs.find(d => d.id === Number(req.params.docId));
+      if (!doc) return res.status(404).json({ message: "Document not found" });
+      if (!doc.dropbox_path) return res.status(404).json({ message: "File not stored in Dropbox" });
+
+      const { buffer, name } = await downloadFromDropbox(doc.dropbox_path);
+      const ext = path.extname(doc.file_name || name);
+      const downloadName = doc.document_name
+        ? (doc.document_name.includes(".") ? doc.document_name : `${doc.document_name}${ext}`)
+        : name;
+      const contentType = mime.lookup(ext) || "application/octet-stream";
+
+      res.setHeader("Content-Disposition", `attachment; filename="${downloadName}"`);
+      res.setHeader("Content-Type", contentType);
+      res.send(buffer);
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
+  app.get("/api/customers/:customerId/documents/:docId/preview", async (req, res) => {
+    try {
+      const docs = await storage.getCustomerDocuments(Number(req.params.customerId));
+      const doc = docs.find(d => d.id === Number(req.params.docId));
+      if (!doc) return res.status(404).json({ message: "Document not found" });
+      if (!doc.dropbox_path) return res.status(404).json({ message: "File not stored in Dropbox" });
+
+      const { buffer, name } = await downloadFromDropbox(doc.dropbox_path);
+      const ext = path.extname(doc.file_name || name).toLowerCase();
+      const contentType = mime.lookup(ext) || "application/octet-stream";
+      const fileName = doc.document_name
+        ? (doc.document_name.includes(".") ? doc.document_name : `${doc.document_name}${ext}`)
+        : name;
+
+      res.setHeader("Content-Disposition", `inline; filename="${fileName}"`);
+      res.setHeader("Content-Type", contentType);
+      res.send(buffer);
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
+  app.delete("/api/customers/:customerId/documents/:docId", async (req, res) => {
+    try {
+      const docs = await storage.getCustomerDocuments(Number(req.params.customerId));
+      const doc = docs.find(d => d.id === Number(req.params.docId));
+      if (!doc) return res.status(404).json({ message: "Document not found" });
+
+      if (doc.dropbox_path) {
+        try { await deleteFromDropbox(doc.dropbox_path); } catch {}
+      }
+
+      await storage.deleteCustomerDocument(doc.id);
+      res.json({ success: true });
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
   app.get("/api/orders", async (_req, res) => {
     try {
       const data = await storage.getOrders();

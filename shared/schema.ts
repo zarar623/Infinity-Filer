@@ -226,6 +226,16 @@ export interface OrderDocument {
   uploaded_at: string;
 }
 
+export interface CustomerDocument {
+  id: number;
+  customer_id: number;
+  file_name: string;
+  document_name: string;
+  file_path: string;
+  dropbox_path: string;
+  uploaded_at: string;
+}
+
 export interface OrderActivityLog {
   id: number;
   order_id: number;

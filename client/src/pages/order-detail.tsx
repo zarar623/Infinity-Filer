@@ -11,9 +11,18 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { ArrowLeft, Plus, FileText, StickyNote, Calendar, Download, Trash2, Upload, CloudOff, Cloud, Eye, Pencil, CheckCircle2, Clock, MessageSquare } from "lucide-react";
+import {
+  ArrowLeft, Plus, FileText, StickyNote, Calendar, Download, Trash2,
+  Upload, CloudOff, Cloud, Eye, Pencil, CheckCircle2, Clock,
+  MessageSquare, Paperclip, ChevronDown, ChevronUp, X
+} from "lucide-react";
 import type { Order, OrderNote, OrderDocument, Invoice, InvoiceItem, Customer, IncludeMeta } from "@shared/schema";
 import CustomerFormFields from "@/components/customer-form-fields";
+
+interface IncludeFile {
+  file: File;
+  docName: string;
+}
 
 export default function OrderDetail() {
   const [, params] = useRoute("/orders/:id");
@@ -33,8 +42,12 @@ export default function OrderDetail() {
   });
 
   const [confirmDialog, setConfirmDialog] = useState<{ open: boolean; item: string; newStatus: "pending" | "delivered" }>({ open: false, item: "", newStatus: "delivered" });
-  const [noteDialog, setNoteDialog] = useState<{ open: boolean; item: string }>({ open: false, item: "" });
+  const [includeDialog, setIncludeDialog] = useState<{ open: boolean; item: string }>({ open: false, item: "" });
   const [includeNote, setIncludeNote] = useState("");
+  const [includeFiles, setIncludeFiles] = useState<IncludeFile[]>([]);
+  const includeFileRef = useRef<HTMLInputElement>(null);
+  const [uploadingInclude, setUploadingInclude] = useState(false);
+  const [expandedIncludes, setExpandedIncludes] = useState(false);
 
   const { data: order, isLoading } = useQuery<Order>({ queryKey: [`/api/orders/${id}`], enabled: !!id });
   const { data: notes = [] } = useQuery<OrderNote[]>({ queryKey: [`/api/orders/${id}/notes`], enabled: !!id });
@@ -63,6 +76,10 @@ export default function OrderDetail() {
 
   const getIncludeNote = (item: string): string => {
     return includesMeta[item]?.note || "";
+  };
+
+  const getIncludeDocs = (item: string): OrderDocument[] => {
+    return documents.filter(d => d.linked_include === item);
   };
 
   const updateMutation = useMutation({
@@ -174,21 +191,66 @@ export default function OrderDetail() {
     setConfirmDialog({ open: false, item: "", newStatus: "delivered" });
   };
 
-  const openNoteDialog = (item: string) => {
+  const openIncludeDialog = (item: string) => {
     setIncludeNote(getIncludeNote(item));
-    setNoteDialog({ open: true, item });
+    setIncludeFiles([]);
+    setIncludeDialog({ open: true, item });
   };
 
   const saveIncludeNote = () => {
-    const { item } = noteDialog;
+    const { item } = includeDialog;
     const updated = { ...includesMeta };
     updated[item] = {
       status: updated[item]?.status || "pending",
       note: includeNote,
     };
     updateMutation.mutate({ includes_meta: updated } as any);
-    setNoteDialog({ open: false, item: "" });
+    setIncludeDialog({ open: false, item: "" });
     setIncludeNote("");
+    setIncludeFiles([]);
+  };
+
+  const handleIncludeFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files) return;
+    const newFiles: IncludeFile[] = Array.from(files).map(f => ({
+      file: f,
+      docName: f.name.replace(/\.[^/.]+$/, ""),
+    }));
+    setIncludeFiles(prev => [...prev, ...newFiles]);
+    if (includeFileRef.current) includeFileRef.current.value = "";
+  };
+
+  const removeIncludeFile = (index: number) => {
+    setIncludeFiles(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const updateIncludeFileName = (index: number, name: string) => {
+    setIncludeFiles(prev => prev.map((f, i) => i === index ? { ...f, docName: name } : f));
+  };
+
+  const uploadIncludeFiles = async () => {
+    if (includeFiles.length === 0) return;
+    setUploadingInclude(true);
+    try {
+      const formData = new FormData();
+      includeFiles.forEach(f => formData.append("files", f.file));
+      formData.append("document_names", JSON.stringify(includeFiles.map(f => f.docName)));
+      formData.append("linked_include", includeDialog.item);
+
+      const res = await fetch(`/api/orders/${id}/documents/multi`, { method: "POST", body: formData });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ message: "Upload failed" }));
+        throw new Error(err.message);
+      }
+      queryClient.invalidateQueries({ queryKey: [`/api/orders/${id}/documents`] });
+      setIncludeFiles([]);
+      toast({ title: `${includeFiles.length} file(s) uploaded successfully` });
+    } catch (e) {
+      toast({ title: "Upload failed", description: (e as Error).message, variant: "destructive" });
+    } finally {
+      setUploadingInclude(false);
+    }
   };
 
   if (isLoading) return <div className="p-6"><Skeleton className="h-64" /></div>;
@@ -197,6 +259,13 @@ export default function OrderDetail() {
   const allServices = invoiceItems.length > 0
     ? invoiceItems.map(item => item.description).filter(Boolean)
     : order.service_type ? order.service_type.split(" | ") : [];
+
+  const includesArr = order.includes || [];
+  const deliveredCount = includesArr.filter(inc => getIncludeStatus(inc) === "delivered").length;
+  const COLLAPSED_LIMIT = 5;
+  const showToggle = includesArr.length > COLLAPSED_LIMIT;
+  const visibleIncludes = expandedIncludes ? includesArr : includesArr.slice(0, COLLAPSED_LIMIT);
+  const linkedDocs = includeDialog.open ? getIncludeDocs(includeDialog.item) : [];
 
   return (
     <div className="p-6 space-y-6">
@@ -224,15 +293,8 @@ export default function OrderDetail() {
             <div>
               <div className="flex items-center justify-between">
                 <p className="text-xs text-muted-foreground">Company</p>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 text-xs px-2"
-                  onClick={openEditCustomer}
-                  disabled={!customer}
-                >
-                  <Pencil className="h-3 w-3 mr-1" />
-                  Edit Customer
+                <Button variant="ghost" size="sm" className="h-6 text-xs px-2" onClick={openEditCustomer} disabled={!customer}>
+                  <Pencil className="h-3 w-3 mr-1" />Edit Customer
                 </Button>
               </div>
               <p className="text-sm font-medium">{order.company_name}</p>
@@ -265,93 +327,96 @@ export default function OrderDetail() {
             <div><p className="text-xs text-muted-foreground">Created</p><p className="text-sm">{new Date(order.created_at).toLocaleDateString()}</p></div>
             <div>
               <Label className="text-xs">Formation Date</Label>
-              <Input
-                type="date"
-                value={order.formation_date || ""}
-                onChange={(e) => updateMutation.mutate({ formation_date: e.target.value })}
-                data-testid="input-formation-date"
-              />
+              <Input type="date" value={order.formation_date || ""} onChange={(e) => updateMutation.mutate({ formation_date: e.target.value })} data-testid="input-formation-date" />
             </div>
           </CardContent>
         </Card>
 
         <div className="lg:col-span-2 space-y-6">
-          {order.includes && order.includes.length > 0 && (
+          {includesArr.length > 0 && (
             <Card>
-              <CardHeader>
-                <CardTitle className="text-lg flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4" />
-                  What's Included
-                  <span className="text-xs font-normal text-muted-foreground ml-auto">
-                    {order.includes.filter(inc => getIncludeStatus(inc) === "delivered").length}/{order.includes.length} delivered
-                  </span>
-                </CardTitle>
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4" />
+                    What's Included
+                  </CardTitle>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground">{deliveredCount}/{includesArr.length}</span>
+                    <div className="w-20 h-1.5 bg-muted rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-green-500 rounded-full transition-all"
+                        style={{ width: `${includesArr.length > 0 ? (deliveredCount / includesArr.length) * 100 : 0}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
               </CardHeader>
-              <CardContent>
-                <div className="space-y-2">
-                  {order.includes.map((inc, i) => {
+              <CardContent className="pt-0">
+                <div className="divide-y">
+                  {visibleIncludes.map((inc, i) => {
                     const status = getIncludeStatus(inc);
                     const note = getIncludeNote(inc);
+                    const itemDocs = getIncludeDocs(inc);
                     const isDelivered = status === "delivered";
                     return (
-                      <div
-                        key={i}
-                        className={`flex items-start gap-3 p-3 rounded-lg border-l-4 ${
-                          isDelivered
-                            ? "border-l-green-500 bg-green-50 dark:bg-green-950/20"
-                            : "border-l-red-500 bg-red-50 dark:bg-red-950/20"
-                        }`}
-                      >
-                        <button
-                          onClick={() => handleToggleStatus(inc)}
-                          className={`mt-0.5 shrink-0 rounded-full p-0.5 transition-colors ${
-                            isDelivered
-                              ? "text-green-600 hover:text-green-700"
-                              : "text-red-500 hover:text-red-600"
-                          }`}
-                          title={isDelivered ? "Mark as pending" : "Mark as delivered"}
-                        >
-                          {isDelivered ? (
-                            <CheckCircle2 className="h-5 w-5" />
-                          ) : (
-                            <Clock className="h-5 w-5" />
-                          )}
-                        </button>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className={`text-sm font-medium ${isDelivered ? "text-green-800 dark:text-green-300" : "text-red-800 dark:text-red-300"}`}>
-                              {inc}
-                            </span>
-                            <Badge
-                              variant="outline"
-                              className={`text-[10px] px-1.5 py-0 ${
-                                isDelivered
-                                  ? "border-green-300 text-green-700 dark:border-green-700 dark:text-green-400"
-                                  : "border-red-300 text-red-700 dark:border-red-700 dark:text-red-400"
-                              }`}
-                            >
-                              {isDelivered ? "Delivered" : "Pending"}
-                            </Badge>
-                          </div>
-                          {note && (
-                            <p className="text-xs text-muted-foreground mt-1 italic">
-                              {note}
-                            </p>
-                          )}
-                        </div>
+                      <div key={i} className="flex items-center gap-2 py-2 group">
+                        <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${isDelivered ? "bg-green-500" : "bg-red-500"}`} />
+                        <span className={`text-sm flex-1 min-w-0 truncate ${isDelivered ? "text-muted-foreground line-through" : ""}`}>
+                          {inc}
+                        </span>
+                        {note && (
+                          <span className="text-xs text-muted-foreground italic max-w-[120px] truncate hidden sm:inline" title={note}>
+                            {note}
+                          </span>
+                        )}
+                        {itemDocs.length > 0 && (
+                          <Badge variant="outline" className="text-[10px] px-1 py-0 gap-0.5 shrink-0">
+                            <Paperclip className="h-2.5 w-2.5" />{itemDocs.length}
+                          </Badge>
+                        )}
                         <Button
                           variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 shrink-0"
-                          onClick={() => openNoteDialog(inc)}
-                          title={note ? "Edit note" : "Add note"}
+                          size="sm"
+                          className="h-6 px-2 text-xs shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
+                          onClick={() => openIncludeDialog(inc)}
                         >
-                          <MessageSquare className={`h-3.5 w-3.5 ${note ? "text-primary" : "text-muted-foreground"}`} />
+                          <Pencil className="h-3 w-3 mr-1" />Details
+                        </Button>
+                        <Button
+                          variant={isDelivered ? "outline" : "default"}
+                          size="sm"
+                          className={`h-6 px-2 text-[11px] shrink-0 ${
+                            isDelivered
+                              ? "border-green-300 text-green-700 hover:bg-green-50 dark:border-green-700 dark:text-green-400"
+                              : "bg-red-600 hover:bg-red-700 text-white"
+                          }`}
+                          onClick={() => handleToggleStatus(inc)}
+                        >
+                          {isDelivered ? (
+                            <><CheckCircle2 className="h-3 w-3 mr-0.5" />Delivered</>
+                          ) : (
+                            <><Clock className="h-3 w-3 mr-0.5" />Pending</>
+                          )}
                         </Button>
                       </div>
                     );
                   })}
                 </div>
+                {showToggle && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="w-full mt-1 text-xs text-muted-foreground"
+                    onClick={() => setExpandedIncludes(!expandedIncludes)}
+                  >
+                    {expandedIncludes ? (
+                      <><ChevronUp className="h-3 w-3 mr-1" />Show less</>
+                    ) : (
+                      <><ChevronDown className="h-3 w-3 mr-1" />Show all {includesArr.length} items</>
+                    )}
+                  </Button>
+                )}
               </CardContent>
             </Card>
           )}
@@ -436,12 +501,7 @@ export default function OrderDetail() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <Label className="text-xs mb-1 block">Document Name</Label>
-                    <Input
-                      placeholder="e.g. Articles of Organization"
-                      value={docName}
-                      onChange={(e) => setDocName(e.target.value)}
-                      data-testid="input-doc-name"
-                    />
+                    <Input placeholder="e.g. Articles of Organization" value={docName} onChange={(e) => setDocName(e.target.value)} data-testid="input-doc-name" />
                   </div>
                   <div>
                     <Label className="text-xs mb-1 block">Select File</Label>
@@ -459,14 +519,8 @@ export default function OrderDetail() {
                     <p className="text-xs text-muted-foreground flex-1">
                       Ready: <span className="font-medium text-foreground">{docName || selectedFile.name}</span> ({(selectedFile.size / 1024).toFixed(1)} KB)
                     </p>
-                    <Button
-                      size="sm"
-                      onClick={() => uploadMutation.mutate()}
-                      disabled={uploadMutation.isPending}
-                      data-testid="button-upload-doc"
-                    >
-                      <Upload className="h-4 w-4 mr-1" />
-                      {uploadMutation.isPending ? "Uploading..." : "Upload"}
+                    <Button size="sm" onClick={() => uploadMutation.mutate()} disabled={uploadMutation.isPending} data-testid="button-upload-doc">
+                      <Upload className="h-4 w-4 mr-1" />{uploadMutation.isPending ? "Uploading..." : "Upload"}
                     </Button>
                   </div>
                 )}
@@ -480,15 +534,20 @@ export default function OrderDetail() {
                         <FileText className="h-4 w-4 text-muted-foreground shrink-0" />
                         <div className="min-w-0">
                           <p className="text-sm font-medium truncate">{doc.document_name || doc.file_name}</p>
-                          {doc.document_name && doc.document_name !== doc.file_name && (
-                            <p className="text-xs text-muted-foreground truncate">Original: {doc.file_name}</p>
-                          )}
-                          <div className="flex items-center gap-2 mt-0.5">
+                          <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                            {doc.document_name && doc.document_name !== doc.file_name && (
+                              <span className="text-xs text-muted-foreground truncate">Original: {doc.file_name}</span>
+                            )}
                             <span className="text-xs text-muted-foreground">{new Date(doc.uploaded_at).toLocaleDateString()}</span>
                             {doc.dropbox_path ? (
                               <Badge variant="outline" className="text-[10px] h-4 gap-0.5"><Cloud className="h-2.5 w-2.5" />Dropbox</Badge>
                             ) : (
                               <Badge variant="outline" className="text-[10px] h-4 gap-0.5 text-muted-foreground"><CloudOff className="h-2.5 w-2.5" />Local Only</Badge>
+                            )}
+                            {doc.linked_include && (
+                              <Badge variant="secondary" className="text-[10px] h-4 gap-0.5">
+                                <Paperclip className="h-2.5 w-2.5" />{doc.linked_include}
+                              </Badge>
                             )}
                           </div>
                         </div>
@@ -496,36 +555,15 @@ export default function OrderDetail() {
                       <div className="flex items-center gap-1 shrink-0">
                         {doc.dropbox_path && (
                           <>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8"
-                              title="Preview"
-                              onClick={() => window.open(`/api/orders/${id}/documents/${doc.id}/preview`, "_blank")}
-                              data-testid={`button-preview-doc-${doc.id}`}
-                            >
+                            <Button variant="ghost" size="icon" className="h-8 w-8" title="Preview" onClick={() => window.open(`/api/orders/${id}/documents/${doc.id}/preview`, "_blank")} data-testid={`button-preview-doc-${doc.id}`}>
                               <Eye className="h-4 w-4" />
                             </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8"
-                              title="Download"
-                              onClick={() => window.open(`/api/orders/${id}/documents/${doc.id}/download`, "_blank")}
-                              data-testid={`button-download-doc-${doc.id}`}
-                            >
+                            <Button variant="ghost" size="icon" className="h-8 w-8" title="Download" onClick={() => window.open(`/api/orders/${id}/documents/${doc.id}/download`, "_blank")} data-testid={`button-download-doc-${doc.id}`}>
                               <Download className="h-4 w-4" />
                             </Button>
                           </>
                         )}
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-destructive hover:text-destructive"
-                          title="Delete"
-                          onClick={() => { if (confirm("Delete this document?")) deleteMutation.mutate(doc.id); }}
-                          data-testid={`button-delete-doc-${doc.id}`}
-                        >
+                        <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" title="Delete" onClick={() => { if (confirm("Delete this document?")) deleteMutation.mutate(doc.id); }} data-testid={`button-delete-doc-${doc.id}`}>
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       </div>
@@ -577,26 +615,106 @@ export default function OrderDetail() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={noteDialog.open} onOpenChange={(open) => { setNoteDialog(prev => ({ ...prev, open })); if (!open) setIncludeNote(""); }}>
-        <DialogContent className="max-w-sm">
+      <Dialog open={includeDialog.open} onOpenChange={(open) => { setIncludeDialog(prev => ({ ...prev, open })); if (!open) { setIncludeNote(""); setIncludeFiles([]); } }}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Note for "{noteDialog.item}"</DialogTitle>
+            <DialogTitle className="flex items-center gap-2">
+              <span className={`w-2 h-2 rounded-full ${getIncludeStatus(includeDialog.item) === "delivered" ? "bg-green-500" : "bg-red-500"}`} />
+              {includeDialog.item}
+            </DialogTitle>
           </DialogHeader>
-          <textarea
-            className="w-full rounded-md border p-2 text-sm bg-background"
-            rows={3}
-            placeholder="Add a note for this service item..."
-            value={includeNote}
-            onChange={(e) => setIncludeNote(e.target.value)}
-          />
-          <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => { setNoteDialog(prev => ({ ...prev, open: false })); setIncludeNote(""); }}>
-              Cancel
-            </Button>
-            <Button onClick={saveIncludeNote}>
-              Save Note
-            </Button>
-          </DialogFooter>
+
+          <div className="space-y-4">
+            <div>
+              <Label className="text-xs font-medium mb-1.5 block">Note</Label>
+              <textarea
+                className="w-full rounded-md border p-2 text-sm bg-background"
+                rows={2}
+                placeholder="Add a note for this service item..."
+                value={includeNote}
+                onChange={(e) => setIncludeNote(e.target.value)}
+              />
+              <Button size="sm" onClick={saveIncludeNote} className="mt-2">
+                <MessageSquare className="h-3 w-3 mr-1" />Save Note
+              </Button>
+            </div>
+
+            <div className="border-t pt-4">
+              <Label className="text-xs font-medium mb-1.5 block">Attached Files</Label>
+
+              {linkedDocs.length > 0 && (
+                <div className="space-y-1.5 mb-3">
+                  {linkedDocs.map(doc => (
+                    <div key={doc.id} className="flex items-center gap-2 p-2 rounded border bg-accent/20 text-sm">
+                      <FileText className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                      <span className="flex-1 truncate">{doc.document_name || doc.file_name}</span>
+                      {doc.dropbox_path && (
+                        <>
+                          <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => window.open(`/api/orders/${id}/documents/${doc.id}/preview`, "_blank")} title="Preview">
+                            <Eye className="h-3 w-3" />
+                          </Button>
+                          <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => window.open(`/api/orders/${id}/documents/${doc.id}/download`, "_blank")} title="Download">
+                            <Download className="h-3 w-3" />
+                          </Button>
+                        </>
+                      )}
+                      <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive hover:text-destructive" onClick={() => { if (confirm("Delete this document?")) deleteMutation.mutate(doc.id); }} title="Delete">
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {dropboxStatus?.connected ? (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="text-xs"
+                      onClick={() => includeFileRef.current?.click()}
+                    >
+                      <Plus className="h-3 w-3 mr-1" />Add Files
+                    </Button>
+                    <input ref={includeFileRef} type="file" multiple className="hidden" onChange={handleIncludeFileSelect} />
+                    <span className="text-xs text-muted-foreground">Select multiple files to upload</span>
+                  </div>
+
+                  {includeFiles.length > 0 && (
+                    <div className="space-y-2">
+                      {includeFiles.map((f, i) => (
+                        <div key={i} className="flex items-center gap-2 p-2 rounded border">
+                          <FileText className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                          <Input
+                            value={f.docName}
+                            onChange={(e) => updateIncludeFileName(i, e.target.value)}
+                            className="h-7 text-xs flex-1"
+                            placeholder="Document name"
+                          />
+                          <span className="text-[10px] text-muted-foreground shrink-0">{(f.file.size / 1024).toFixed(0)} KB</span>
+                          <Button variant="ghost" size="icon" className="h-6 w-6 shrink-0" onClick={() => removeIncludeFile(i)}>
+                            <X className="h-3 w-3" />
+                          </Button>
+                        </div>
+                      ))}
+                      <Button
+                        size="sm"
+                        onClick={uploadIncludeFiles}
+                        disabled={uploadingInclude}
+                        className="w-full"
+                      >
+                        <Upload className="h-3 w-3 mr-1" />
+                        {uploadingInclude ? "Uploading..." : `Upload ${includeFiles.length} File${includeFiles.length > 1 ? "s" : ""}`}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">Connect Dropbox in Settings to upload files.</p>
+              )}
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

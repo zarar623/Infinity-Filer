@@ -253,6 +253,7 @@ export async function runMigrations() {
       END $$;
 
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS includes_meta JSONB DEFAULT '{}';
+      ALTER TABLE order_documents ADD COLUMN IF NOT EXISTS linked_include TEXT DEFAULT '';
     `);
 
     console.log("All tables created successfully");

@@ -276,6 +276,7 @@ export async function registerRoutes(
 
       const orderId = Number(req.params.id);
       const documentName = req.body.document_name || req.file.originalname;
+      const linkedInclude = req.body.linked_include || "";
       const originalName = req.file.originalname;
       const ext = path.extname(originalName);
       const sanitizedName = documentName.replace(/[^a-zA-Z0-9_\-\s.]/g, "").trim();
@@ -295,8 +296,54 @@ export async function registerRoutes(
         document_name: sanitizedName,
         file_path: result.path,
         dropbox_path: result.path,
+        linked_include: linkedInclude,
       });
       res.json(doc);
+    } catch (e) { res.status(400).json({ message: (e as Error).message }); }
+  });
+
+  app.post("/api/orders/:id/documents/multi", upload.array("files", 20), async (req, res) => {
+    try {
+      const files = req.files as Express.Multer.File[];
+      if (!files || files.length === 0) return res.status(400).json({ message: "No files provided" });
+
+      const connected = await isDropboxConnected();
+      if (!connected) {
+        return res.status(400).json({ message: "Dropbox is not connected. Please connect Dropbox in Settings before uploading documents." });
+      }
+
+      const orderId = Number(req.params.id);
+      const linkedInclude = req.body.linked_include || "";
+      const documentNames: string[] = typeof req.body.document_names === "string"
+        ? JSON.parse(req.body.document_names)
+        : (req.body.document_names || []);
+
+      const order = await storage.getOrder(orderId);
+      const folderName = order
+        ? `${order.company_name || "Unknown"} - ${order.order_number}`.replace(/[^a-zA-Z0-9_\-\s]/g, "")
+        : `Order-${orderId}`;
+
+      const results = [];
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const docName = (documentNames[i] || "").trim() || file.originalname;
+        const ext = path.extname(file.originalname);
+        const sanitizedName = docName.replace(/[^a-zA-Z0-9_\-\s.]/g, "").trim();
+        const dropboxFileName = sanitizedName.endsWith(ext) ? sanitizedName : `${sanitizedName}${ext}`;
+        const dropboxPath = `/InfinityFiler/Orders/${folderName}/${dropboxFileName}`;
+
+        const uploadResult = await uploadToDropbox(file.buffer, dropboxPath);
+        const doc = await storage.createOrderDocument({
+          order_id: orderId,
+          file_name: file.originalname,
+          document_name: sanitizedName,
+          file_path: uploadResult.path,
+          dropbox_path: uploadResult.path,
+          linked_include: linkedInclude,
+        });
+        results.push(doc);
+      }
+      res.json(results);
     } catch (e) { res.status(400).json({ message: (e as Error).message }); }
   });
 

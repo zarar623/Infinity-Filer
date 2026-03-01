@@ -46,11 +46,15 @@ shared/
 - Dashboard with stats (customers, orders, invoices, revenue)
 - Customer management (CRM) with inline editing from customer detail page
 - Orders show all services from the invoice (not just the first one)
-- Customer can be changed/linked from order detail page
+- Customer can be edited directly from order detail page
 - Service catalog with state-specific pricing
 - Bundle packages with discounts
 - Invoice creation and management
-- Order tracking with notes and documents
+- Order tracking with notes, documents, and "What's Included" checklist
+- "What's Included" items tracked with pending/delivered status (red/green), notes, and file attachments per item
+- `includes_meta` JSONB column on orders table stores per-item status and notes
+- `linked_include` column on order_documents links files to specific include items
+- Multi-file upload via `/api/orders/:id/documents/multi` for include-linked documents
 - Dropbox integration for document storage
 - SMTP email sending with templates
 - Reminders system

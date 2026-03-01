@@ -402,16 +402,23 @@ export default function InvoiceDetail() {
     </div>
     ` : ""}
 
+    <div class="payment-box" style="background:#fef9c3;border-color:#facc15;">
+      <div class="payment-title" style="color:#854d0e;">Payment Verification</div>
+      <div style="font-size:11px;color:#713f12;line-height:1.6;">
+        Once payment is done, please take a screenshot of the payment as proof and send it via WhatsApp to <strong>+92 320 3682461</strong> to verify your payment and start your order. Please mention your Invoice ID <strong>${esc(invoice.invoice_number)}</strong> to confirm your payment.
+      </div>
+    </div>
+
     <div class="terms-box">
       <div class="terms-title">Terms & Conditions</div>
       <div class="terms-text">
         1. Payment is due by the due date specified on this invoice.<br>
         2. Late payments may result in service suspension or delays in processing.<br>
-        3. Partial payments are accepted and will be tracked against the total balance.<br>
+        3. Partial payments are accepted only if you have chosen multiple services. Single service requires full payment in advance.<br>
         4. All amounts are in USD unless otherwise specified.<br>
         5. PKR amounts are calculated based on the exchange rate at the time of invoice creation.<br>
         6. Services will be delivered upon receipt of full payment unless otherwise agreed.<br>
-        7. Refunds are subject to our refund policy and may incur processing fees.<br>
+        7. Refunds are processed according to our refund policy.<br>
         8. For questions regarding this invoice, please contact ${companyEmail || 'support'}.
       </div>
     </div>
@@ -742,16 +749,23 @@ export default function InvoiceDetail() {
             </div>
           )}
 
+          <div className="p-4 rounded-lg bg-yellow-50 dark:bg-yellow-950/30 border border-yellow-300 dark:border-yellow-700">
+            <h4 className="text-xs font-bold text-yellow-800 dark:text-yellow-300 mb-1">Payment Verification</h4>
+            <p className="text-sm text-yellow-700 dark:text-yellow-400 leading-relaxed">
+              Once payment is done, please take a screenshot of the payment as proof and send it via WhatsApp to <span className="font-bold">+92 320 3682461</span> to verify your payment and start your order. Please mention your Invoice ID <span className="font-bold">{invoice.invoice_number}</span> to confirm your payment.
+            </p>
+          </div>
+
           <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-900/30 border border-slate-200 dark:border-slate-700">
             <h4 className="text-xs font-bold text-primary mb-2">Terms & Conditions</h4>
             <ol className="list-decimal list-inside text-xs text-muted-foreground space-y-1">
               <li>Payment is due by the due date specified on this invoice.</li>
               <li>Late payments may result in service suspension or delays in processing.</li>
-              <li>Partial payments are accepted and will be tracked against the total balance.</li>
+              <li>Partial payments are accepted only if you have chosen multiple services. Single service requires full payment in advance.</li>
               <li>All amounts are in USD unless otherwise specified.</li>
               <li>PKR amounts are calculated based on the exchange rate at the time of invoice creation.</li>
               <li>Services will be delivered upon receipt of full payment unless otherwise agreed.</li>
-              <li>Refunds are subject to our refund policy and may incur processing fees.</li>
+              <li>Refunds are processed according to our refund policy.</li>
               <li>For questions regarding this invoice, please contact {settings?.support_email || "support"}.</li>
             </ol>
           </div>

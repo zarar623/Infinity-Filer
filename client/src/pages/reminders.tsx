@@ -10,14 +10,86 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Search, Bell, CheckCircle, Clock, AlertTriangle } from "lucide-react";
-import type { Reminder, Customer } from "@shared/schema";
+import { Plus, Search, Bell, CheckCircle, Clock, AlertTriangle, CalendarClock, Calendar } from "lucide-react";
+import type { Reminder, Customer, ComplianceRecord } from "@shared/schema";
+
+interface ScheduledReminder {
+  complianceId: number;
+  orderId: number;
+  customerName: string;
+  companyName: string;
+  serviceName: string;
+  state: string;
+  llcType: string;
+  type: "annual_report" | "federal_tax";
+  dueDate: string;
+  reminderDate: Date;
+  label: string;
+  alreadyCreated: boolean;
+}
+
+function buildScheduledReminders(records: ComplianceRecord[], existingReminders: Reminder[]): ScheduledReminder[] {
+  const schedules = [
+    { label: "2 months before", daysBeforeDue: 60 },
+    { label: "1 month before", daysBeforeDue: 30 },
+    { label: "2 weeks before", daysBeforeDue: 14 },
+  ];
+
+  const existingKeys = new Set<string>();
+  for (const r of existingReminders) {
+    existingKeys.add(`${r.type}-${r.order_id}-${r.due_date}-${r.title}`);
+  }
+
+  const result: ScheduledReminder[] = [];
+
+  for (const record of records) {
+    const types: Array<{ type: "annual_report" | "federal_tax"; dueDate: string; status: string }> = [];
+    if (record.annual_report_due && record.annual_report_status === "pending") {
+      types.push({ type: "annual_report", dueDate: record.annual_report_due, status: record.annual_report_status });
+    }
+    if (record.federal_tax_due && record.federal_tax_status === "pending") {
+      types.push({ type: "federal_tax", dueDate: record.federal_tax_due, status: record.federal_tax_status });
+    }
+
+    for (const t of types) {
+      const dueDate = new Date(t.dueDate);
+      if (isNaN(dueDate.getTime())) continue;
+
+      for (const schedule of schedules) {
+        const reminderDate = new Date(dueDate.getTime() - schedule.daysBeforeDue * 24 * 60 * 60 * 1000);
+        const typeLabel = t.type === "annual_report" ? "Annual Report" : "Federal Tax";
+        const title = `${typeLabel} Due ${schedule.label} - ${record.company_name}`;
+        const uniqueKey = `${t.type}-${record.order_id}-${t.dueDate}-${title}`;
+        const alreadyCreated = existingKeys.has(uniqueKey);
+
+        result.push({
+          complianceId: record.id,
+          orderId: record.order_id,
+          customerName: record.customer_name,
+          companyName: record.company_name,
+          serviceName: record.service_name,
+          state: record.state,
+          llcType: record.llc_type,
+          type: t.type,
+          dueDate: t.dueDate,
+          reminderDate,
+          label: schedule.label,
+          alreadyCreated,
+        });
+      }
+    }
+  }
+
+  result.sort((a, b) => a.reminderDate.getTime() - b.reminderDate.getTime());
+  return result;
+}
 
 export default function Reminders() {
   const { toast } = useToast();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [open, setOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<"active" | "scheduled">("active");
 
   const [form, setForm] = useState({
     customer_id: 0, customer_name: "", company_name: "", type: "annual_report",
@@ -26,6 +98,7 @@ export default function Reminders() {
 
   const { data: reminders = [], isLoading } = useQuery<Reminder[]>({ queryKey: ["/api/reminders"] });
   const { data: customers = [] } = useQuery<Customer[]>({ queryKey: ["/api/customers"] });
+  const { data: complianceRecords = [] } = useQuery<ComplianceRecord[]>({ queryKey: ["/api/compliance-records"] });
 
   const createMutation = useMutation({
     mutationFn: async () => {
@@ -69,6 +142,15 @@ export default function Reminders() {
   const upcoming = filtered.filter(r => r.status === "pending" && new Date(r.due_date) >= now);
   const completed = filtered.filter(r => r.status === "completed");
   const dismissed = filtered.filter(r => r.status === "dismissed");
+
+  const scheduledReminders = buildScheduledReminders(complianceRecords, reminders);
+  const futureScheduled = scheduledReminders.filter(s => !s.alreadyCreated);
+  const pastScheduled = scheduledReminders.filter(s => s.alreadyCreated);
+  const filteredScheduled = scheduledReminders.filter(s => {
+    if (!search) return true;
+    const q = search.toLowerCase();
+    return s.companyName.toLowerCase().includes(q) || s.customerName.toLowerCase().includes(q) || s.serviceName.toLowerCase().includes(q);
+  });
 
   const renderReminder = (reminder: Reminder) => {
     const dueDate = new Date(reminder.due_date);
@@ -117,57 +199,131 @@ export default function Reminders() {
     );
   };
 
+  const renderScheduledReminder = (sr: ScheduledReminder, index: number) => {
+    const reminderDate = sr.reminderDate;
+    const dueDate = new Date(sr.dueDate);
+    const daysUntilReminder = Math.ceil((reminderDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+    const daysUntilDue = Math.ceil((dueDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+    const isPast = reminderDate <= now;
+    const llcLabel = sr.llcType === "single-member" ? "Single-Member LLC" : sr.llcType === "multi-member" ? "Multi-Member LLC" : "";
+    const typeLabel = sr.type === "annual_report" ? "Annual Report" : "Federal Tax";
+    const taxDeadline = sr.type === "federal_tax" ? (sr.llcType === "multi-member" ? "Mar 15" : "Apr 15") : "";
+
+    return (
+      <Card key={`${sr.complianceId}-${sr.type}-${sr.label}-${index}`} className={sr.alreadyCreated ? "opacity-50" : ""}>
+        <CardContent className="p-4">
+          <div className="flex items-center justify-between gap-4 flex-wrap">
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="font-semibold text-sm">{typeLabel} - {sr.companyName}</h3>
+                <Badge variant={sr.type === "annual_report" ? "default" : "secondary"} className="text-[10px]">{typeLabel}</Badge>
+                {llcLabel && <Badge variant="secondary" className="text-[10px] bg-violet-100 text-violet-800 border-violet-200">{llcLabel}</Badge>}
+                {taxDeadline && <Badge variant="outline" className="text-[10px]">{taxDeadline}</Badge>}
+                <Badge variant="outline" className="text-[10px]">{sr.label}</Badge>
+                {sr.alreadyCreated && <Badge className="text-[10px] bg-emerald-100 text-emerald-800 border-emerald-200">Created</Badge>}
+              </div>
+              <p className="text-sm text-muted-foreground">{sr.serviceName} - {sr.customerName}</p>
+              <div className="flex items-center gap-4 mt-1 flex-wrap">
+                <span className="text-xs text-muted-foreground flex items-center gap-1">
+                  <CalendarClock className="h-3 w-3" />
+                  Generates: {reminderDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                  {!isPast && !sr.alreadyCreated && ` (in ${daysUntilReminder} days)`}
+                </span>
+                <span className="text-xs text-muted-foreground flex items-center gap-1">
+                  <Clock className="h-3 w-3" />
+                  Due: {dueDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                  {daysUntilDue > 0 && ` (${daysUntilDue} days)`}
+                </span>
+                {sr.state && <span className="text-xs text-muted-foreground">{sr.state}</span>}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {sr.alreadyCreated ? (
+                <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200">Sent</Badge>
+              ) : isPast ? (
+                <Badge className="bg-amber-100 text-amber-800 border-amber-200">Pending Generation</Badge>
+              ) : (
+                <Badge variant="outline">Scheduled</Badge>
+              )}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  };
+
   return (
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <h1 className="text-2xl font-bold" data-testid="text-reminders-title">Compliance Reminders</h1>
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger asChild>
-            <Button data-testid="button-add-reminder"><Plus className="h-4 w-4 mr-2" />Add Reminder</Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-            <DialogHeader><DialogTitle>Create Reminder</DialogTitle></DialogHeader>
-            <div className="space-y-3">
-              <div>
-                <Label>Customer</Label>
-                <Select onValueChange={selectCustomer}>
-                  <SelectTrigger><SelectValue placeholder="Select customer" /></SelectTrigger>
-                  <SelectContent>{customers.map(c => <SelectItem key={c.id} value={String(c.id)}>{c.company_name} - {c.individual_name}</SelectItem>)}</SelectContent>
-                </Select>
+        <div className="flex items-center gap-2">
+          <div className="flex rounded-lg border overflow-hidden">
+            <Button
+              variant={viewMode === "active" ? "default" : "ghost"}
+              size="sm"
+              className="rounded-none"
+              onClick={() => setViewMode("active")}
+            >
+              <Bell className="h-4 w-4 mr-1" />Active ({reminders.length})
+            </Button>
+            <Button
+              variant={viewMode === "scheduled" ? "default" : "ghost"}
+              size="sm"
+              className="rounded-none"
+              onClick={() => setViewMode("scheduled")}
+            >
+              <CalendarClock className="h-4 w-4 mr-1" />Scheduled ({futureScheduled.length})
+            </Button>
+          </div>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+              <Button data-testid="button-add-reminder"><Plus className="h-4 w-4 mr-2" />Add Reminder</Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+              <DialogHeader><DialogTitle>Create Reminder</DialogTitle></DialogHeader>
+              <div className="space-y-3">
+                <div>
+                  <Label>Customer</Label>
+                  <Select onValueChange={selectCustomer}>
+                    <SelectTrigger><SelectValue placeholder="Select customer" /></SelectTrigger>
+                    <SelectContent>{customers.map(c => <SelectItem key={c.id} value={String(c.id)}>{c.company_name} - {c.individual_name}</SelectItem>)}</SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label>Type</Label>
+                  <Select value={form.type} onValueChange={(val) => setForm({ ...form, type: val })}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="annual_report">Annual Report</SelectItem>
+                      <SelectItem value="federal_tax">Federal Tax</SelectItem>
+                      <SelectItem value="franchise_tax">Franchise Tax</SelectItem>
+                      <SelectItem value="boi_report">BOI Report</SelectItem>
+                      <SelectItem value="renewal">Renewal</SelectItem>
+                      <SelectItem value="custom">Custom</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label>Entity Type</Label>
+                  <Select value={form.entity_type} onValueChange={(val) => setForm({ ...form, entity_type: val })}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="LLC">LLC</SelectItem>
+                      <SelectItem value="C-Corp">C-Corp</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div><Label>Title</Label><Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></div>
+                <div><Label>Description</Label><textarea className="w-full rounded-md border p-2 text-sm bg-background" rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
+                <div><Label>Due Date</Label><Input type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} /></div>
+                <div><Label>State</Label><Input value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} /></div>
+                <Button className="w-full" onClick={() => createMutation.mutate()} disabled={!form.title || !form.due_date || !form.customer_id || createMutation.isPending}>
+                  {createMutation.isPending ? "Creating..." : "Create Reminder"}
+                </Button>
               </div>
-              <div>
-                <Label>Type</Label>
-                <Select value={form.type} onValueChange={(val) => setForm({ ...form, type: val })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="annual_report">Annual Report</SelectItem>
-                    <SelectItem value="franchise_tax">Franchise Tax</SelectItem>
-                    <SelectItem value="boi_report">BOI Report</SelectItem>
-                    <SelectItem value="renewal">Renewal</SelectItem>
-                    <SelectItem value="custom">Custom</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label>Entity Type</Label>
-                <Select value={form.entity_type} onValueChange={(val) => setForm({ ...form, entity_type: val })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="LLC">LLC</SelectItem>
-                    <SelectItem value="C-Corp">C-Corp</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div><Label>Title</Label><Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></div>
-              <div><Label>Description</Label><textarea className="w-full rounded-md border p-2 text-sm bg-background" rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
-              <div><Label>Due Date</Label><Input type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} /></div>
-              <div><Label>State</Label><Input value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} /></div>
-              <Button className="w-full" onClick={() => createMutation.mutate()} disabled={!form.title || !form.due_date || !form.customer_id || createMutation.isPending}>
-                {createMutation.isPending ? "Creating..." : "Create Reminder"}
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+            </DialogContent>
+          </Dialog>
+        </div>
       </div>
 
       <div className="flex items-center gap-3 flex-wrap">
@@ -175,53 +331,137 @@ export default function Reminders() {
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input className="pl-10" placeholder="Search reminders..." value={search} onChange={(e) => setSearch(e.target.value)} data-testid="input-search-reminders" />
         </div>
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-[150px]"><SelectValue placeholder="Status" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Status</SelectItem>
-            <SelectItem value="pending">Pending</SelectItem>
-            <SelectItem value="completed">Completed</SelectItem>
-            <SelectItem value="dismissed">Dismissed</SelectItem>
-          </SelectContent>
-        </Select>
+        {viewMode === "active" && (
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="w-[150px]"><SelectValue placeholder="Status" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Status</SelectItem>
+              <SelectItem value="pending">Pending</SelectItem>
+              <SelectItem value="completed">Completed</SelectItem>
+              <SelectItem value="dismissed">Dismissed</SelectItem>
+            </SelectContent>
+          </Select>
+        )}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card><CardContent className="p-4 flex items-center gap-3"><AlertTriangle className="h-5 w-5 text-red-500" /><div><p className="text-sm text-muted-foreground">Overdue</p><p className="text-xl font-bold">{overdue.length}</p></div></CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3"><Bell className="h-5 w-5 text-orange-500" /><div><p className="text-sm text-muted-foreground">Upcoming</p><p className="text-xl font-bold">{upcoming.length}</p></div></CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3"><CheckCircle className="h-5 w-5 text-green-500" /><div><p className="text-sm text-muted-foreground">Completed</p><p className="text-xl font-bold">{completed.length}</p></div></CardContent></Card>
-      </div>
+      {viewMode === "active" ? (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <Card><CardContent className="p-4 flex items-center gap-3"><AlertTriangle className="h-5 w-5 text-red-500" /><div><p className="text-sm text-muted-foreground">Overdue</p><p className="text-xl font-bold">{overdue.length}</p></div></CardContent></Card>
+            <Card><CardContent className="p-4 flex items-center gap-3"><Bell className="h-5 w-5 text-orange-500" /><div><p className="text-sm text-muted-foreground">Upcoming</p><p className="text-xl font-bold">{upcoming.length}</p></div></CardContent></Card>
+            <Card><CardContent className="p-4 flex items-center gap-3"><CheckCircle className="h-5 w-5 text-green-500" /><div><p className="text-sm text-muted-foreground">Completed</p><p className="text-xl font-bold">{completed.length}</p></div></CardContent></Card>
+            <Card><CardContent className="p-4 flex items-center gap-3"><CalendarClock className="h-5 w-5 text-blue-500" /><div><p className="text-sm text-muted-foreground">Scheduled</p><p className="text-xl font-bold">{futureScheduled.length}</p></div></CardContent></Card>
+          </div>
 
-      {isLoading ? (
-        <div className="space-y-3">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-20" />)}</div>
+          {isLoading ? (
+            <div className="space-y-3">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-20" />)}</div>
+          ) : (
+            <div className="space-y-6">
+              {overdue.length > 0 && (
+                <div className="space-y-3">
+                  <h2 className="text-lg font-semibold text-red-500 flex items-center gap-2"><AlertTriangle className="h-4 w-4" />Overdue</h2>
+                  {overdue.map(renderReminder)}
+                </div>
+              )}
+              {upcoming.length > 0 && (
+                <div className="space-y-3">
+                  <h2 className="text-lg font-semibold text-orange-500 flex items-center gap-2"><Bell className="h-4 w-4" />Upcoming</h2>
+                  {upcoming.map(renderReminder)}
+                </div>
+              )}
+              {completed.length > 0 && (
+                <div className="space-y-3">
+                  <h2 className="text-lg font-semibold text-green-500 flex items-center gap-2"><CheckCircle className="h-4 w-4" />Completed</h2>
+                  {completed.map(renderReminder)}
+                </div>
+              )}
+              {dismissed.length > 0 && (
+                <div className="space-y-3">
+                  <h2 className="text-lg font-semibold text-muted-foreground">Dismissed</h2>
+                  {dismissed.map(renderReminder)}
+                </div>
+              )}
+              {filtered.length === 0 && <Card><CardContent className="p-8 text-center text-muted-foreground">No reminders found</CardContent></Card>}
+            </div>
+          )}
+        </>
       ) : (
-        <div className="space-y-6">
-          {overdue.length > 0 && (
-            <div className="space-y-3">
-              <h2 className="text-lg font-semibold text-red-500 flex items-center gap-2"><AlertTriangle className="h-4 w-4" />Overdue</h2>
-              {overdue.map(renderReminder)}
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <Card>
+              <CardContent className="p-4 flex items-center gap-3">
+                <Calendar className="h-5 w-5 text-blue-500" />
+                <div>
+                  <p className="text-sm text-muted-foreground">Total Scheduled</p>
+                  <p className="text-xl font-bold">{scheduledReminders.length}</p>
+                </div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4 flex items-center gap-3">
+                <CalendarClock className="h-5 w-5 text-amber-500" />
+                <div>
+                  <p className="text-sm text-muted-foreground">Yet to Generate</p>
+                  <p className="text-xl font-bold">{futureScheduled.length}</p>
+                </div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4 flex items-center gap-3">
+                <CheckCircle className="h-5 w-5 text-green-500" />
+                <div>
+                  <p className="text-sm text-muted-foreground">Already Created</p>
+                  <p className="text-xl font-bold">{pastScheduled.length}</p>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {complianceRecords.length === 0 ? (
+            <Card>
+              <CardContent className="p-8 text-center text-muted-foreground">
+                No compliance records found. Reminders are auto-scheduled when formation dates are set on LLC/C-Corp orders.
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="space-y-6">
+              {complianceRecords.map(record => {
+                const recordReminders = filteredScheduled.filter(s => s.complianceId === record.id);
+                if (recordReminders.length === 0) return null;
+
+                const llcLabel = record.llc_type === "single-member" ? "Single-Member LLC" : record.llc_type === "multi-member" ? "Multi-Member LLC" : record.service_category;
+
+                return (
+                  <div key={record.id} className="space-y-3">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-base font-semibold">{record.company_name}</h2>
+                      <Badge variant="secondary" className="text-[10px]">{llcLabel}</Badge>
+                      {record.state && <Badge variant="outline" className="text-[10px]">{record.state}</Badge>}
+                      <span className="text-xs text-muted-foreground">
+                        Formed: {new Date(record.formation_date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                      </span>
+                      <span className="text-xs text-muted-foreground">|</span>
+                      {record.annual_report_due && (
+                        <span className="text-xs text-muted-foreground">
+                          Annual Report: {new Date(record.annual_report_due).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                        </span>
+                      )}
+                      {record.federal_tax_due && (
+                        <>
+                          <span className="text-xs text-muted-foreground">|</span>
+                          <span className="text-xs text-muted-foreground">
+                            Federal Tax: {new Date(record.federal_tax_due).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    {recordReminders.map((sr, i) => renderScheduledReminder(sr, i))}
+                  </div>
+                );
+              })}
             </div>
           )}
-          {upcoming.length > 0 && (
-            <div className="space-y-3">
-              <h2 className="text-lg font-semibold text-orange-500 flex items-center gap-2"><Bell className="h-4 w-4" />Upcoming</h2>
-              {upcoming.map(renderReminder)}
-            </div>
-          )}
-          {completed.length > 0 && (
-            <div className="space-y-3">
-              <h2 className="text-lg font-semibold text-green-500 flex items-center gap-2"><CheckCircle className="h-4 w-4" />Completed</h2>
-              {completed.map(renderReminder)}
-            </div>
-          )}
-          {dismissed.length > 0 && (
-            <div className="space-y-3">
-              <h2 className="text-lg font-semibold text-muted-foreground">Dismissed</h2>
-              {dismissed.map(renderReminder)}
-            </div>
-          )}
-          {filtered.length === 0 && <Card><CardContent className="p-8 text-center text-muted-foreground">No reminders found</CardContent></Card>}
-        </div>
+        </>
       )}
     </div>
   );

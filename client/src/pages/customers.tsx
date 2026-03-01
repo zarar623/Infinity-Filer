@@ -1,17 +1,23 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Search, Trash2 } from "lucide-react";
+import { Plus, Search, Trash2, ShieldCheck, FileText, X } from "lucide-react";
 import type { Customer } from "@shared/schema";
 import CustomerFormFields from "@/components/customer-form-fields";
+
+interface DocFile {
+  file: File;
+  docName: string;
+}
 
 const emptyForm = { company_name: "", individual_name: "", email: "", phone: "", country: "", state_province: "", residential_address: "", referred_by: "", notes: "" };
 
@@ -21,19 +27,37 @@ export default function Customers() {
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ ...emptyForm });
+  const [docFiles, setDocFiles] = useState<DocFile[]>([]);
+  const docFileRef = useRef<HTMLInputElement>(null);
 
   const { data: customers = [], isLoading } = useQuery<Customer[]>({ queryKey: ["/api/customers"] });
 
   const createMutation = useMutation({
     mutationFn: async (data: typeof form) => {
       const res = await apiRequest("POST", "/api/customers", data);
-      return res.json();
+      const customer = await res.json();
+
+      if (docFiles.length > 0) {
+        for (const df of docFiles) {
+          const formData = new FormData();
+          formData.append("file", df.file);
+          formData.append("document_name", df.docName || df.file.name);
+          const uploadRes = await fetch(`/api/customers/${customer.id}/documents`, { method: "POST", body: formData });
+          if (!uploadRes.ok) {
+            const err = await uploadRes.json().catch(() => ({ message: "Upload failed" }));
+            console.error("Doc upload error:", err.message);
+          }
+        }
+      }
+
+      return customer;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/customers"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       setOpen(false);
       setForm({ ...emptyForm });
+      setDocFiles([]);
       toast({ title: "Customer created successfully" });
     },
     onError: (e) => toast({ title: "Error", description: e.message, variant: "destructive" }),
@@ -47,6 +71,17 @@ export default function Customers() {
     },
   });
 
+  const handleDocFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files) return;
+    const newFiles: DocFile[] = Array.from(files).map(f => ({
+      file: f,
+      docName: f.name.replace(/\.[^/.]+$/, ""),
+    }));
+    setDocFiles(prev => [...prev, ...newFiles]);
+    if (docFileRef.current) docFileRef.current.value = "";
+  };
+
   const filtered = customers.filter(c =>
     c.company_name.toLowerCase().includes(search.toLowerCase()) ||
     c.individual_name.toLowerCase().includes(search.toLowerCase()) ||
@@ -59,13 +94,53 @@ export default function Customers() {
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <h1 className="text-2xl font-bold" data-testid="text-customers-title">Customers</h1>
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setForm({ ...emptyForm }); setDocFiles([]); } }}>
           <DialogTrigger asChild>
             <Button data-testid="button-add-customer"><Plus className="h-4 w-4 mr-2" />Add Customer</Button>
           </DialogTrigger>
           <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
             <DialogHeader><DialogTitle>Add New Customer</DialogTitle></DialogHeader>
             <CustomerFormFields form={form} onChange={setForm} testIdPrefix="customer" />
+
+            <div className="space-y-3 pt-2 border-t">
+              <div className="flex items-center justify-between">
+                <Label className="text-sm flex items-center gap-1.5">
+                  <ShieldCheck className="h-4 w-4" />Verification Documents
+                  <span className="text-xs text-muted-foreground font-normal">(Optional)</span>
+                </Label>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-xs h-7"
+                  onClick={() => docFileRef.current?.click()}
+                >
+                  <Plus className="h-3 w-3 mr-1" />Add Files
+                </Button>
+                <input ref={docFileRef} type="file" multiple className="hidden" onChange={handleDocFileSelect} />
+              </div>
+
+              {docFiles.length > 0 && (
+                <div className="space-y-2">
+                  {docFiles.map((f, i) => (
+                    <div key={i} className="flex items-center gap-2 p-2 rounded border">
+                      <FileText className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                      <Input
+                        value={f.docName}
+                        onChange={(e) => setDocFiles(prev => prev.map((df, idx) => idx === i ? { ...df, docName: e.target.value } : df))}
+                        className="h-7 text-xs flex-1"
+                        placeholder="Document name (e.g. Passport)"
+                      />
+                      <span className="text-[10px] text-muted-foreground shrink-0">{(f.file.size / 1024).toFixed(0)} KB</span>
+                      <Button variant="ghost" size="icon" className="h-6 w-6 shrink-0" onClick={() => setDocFiles(prev => prev.filter((_, idx) => idx !== i))}>
+                        <X className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  ))}
+                  <p className="text-xs text-muted-foreground">{docFiles.length} file(s) will be uploaded after customer is created</p>
+                </div>
+              )}
+            </div>
+
             <Button
               onClick={() => createMutation.mutate(form)}
               disabled={createMutation.isPending || !form.individual_name || !form.email || !form.phone}

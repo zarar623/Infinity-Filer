@@ -1235,6 +1235,49 @@ export async function registerRoutes(
     } catch (e) { res.status(400).json({ message: (e as Error).message }); }
   });
 
+  app.get("/api/payment-methods", async (_req, res) => {
+    try {
+      const data = await storage.getPaymentMethods();
+      res.json(data);
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
+  app.post("/api/payment-methods", async (req, res) => {
+    try {
+      const { type, label, bank_name, account_holder, account_number, iban, currency, link_url, details, is_enabled, sort_order } = req.body;
+      if (!type || !["bank_account", "payment_link"].includes(type)) {
+        return res.status(400).json({ message: "Type must be 'bank_account' or 'payment_link'" });
+      }
+      const sanitizedDetails: Record<string, string> = {};
+      if (details && typeof details === "object") {
+        for (const [k, v] of Object.entries(details)) {
+          sanitizedDetails[String(k)] = String(v);
+        }
+      }
+      const data = await storage.createPaymentMethod({
+        type, label: label || "", bank_name: bank_name || "", account_holder: account_holder || "",
+        account_number: account_number || "", iban: iban || "", currency: currency || "USD",
+        link_url: link_url || "", details: sanitizedDetails,
+        is_enabled: is_enabled !== false, sort_order: sort_order ?? undefined,
+      } as any);
+      res.json(data);
+    } catch (e) { res.status(400).json({ message: (e as Error).message }); }
+  });
+
+  app.patch("/api/payment-methods/:id", async (req, res) => {
+    try {
+      const data = await storage.updatePaymentMethod(Number(req.params.id), req.body);
+      res.json(data);
+    } catch (e) { res.status(400).json({ message: (e as Error).message }); }
+  });
+
+  app.delete("/api/payment-methods/:id", async (req, res) => {
+    try {
+      await storage.deletePaymentMethod(Number(req.params.id));
+      res.json({ success: true });
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
   app.get("/api/reports", async (_req, res) => {
     try {
       const [customers, orders, invoices, services] = await Promise.all([

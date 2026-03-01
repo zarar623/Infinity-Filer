@@ -135,6 +135,7 @@ export interface Invoice {
   pkr_tax_amount: number;
   pkr_total: number;
   amount_paid: number;
+  payment_methods_snapshot: PaymentMethod[] | null;
 }
 
 export interface InvoicePayment {
@@ -327,6 +328,22 @@ export interface CompanySettings {
   currency_conversion_tax: number;
   dropbox_refresh_token: string | null;
   updated_at: string;
+}
+
+export interface PaymentMethod {
+  id: number;
+  type: string;
+  label: string;
+  bank_name: string;
+  account_holder: string;
+  account_number: string;
+  iban: string;
+  currency: string;
+  link_url: string;
+  details: Record<string, string>;
+  is_enabled: boolean;
+  sort_order: number;
+  created_at: string;
 }
 
 export interface ComplianceRecord {

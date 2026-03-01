@@ -353,6 +353,28 @@ export async function runMigrations() {
       );
     `);
 
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS payment_methods (
+        id SERIAL PRIMARY KEY,
+        type TEXT NOT NULL DEFAULT 'bank_account',
+        label TEXT NOT NULL DEFAULT '',
+        bank_name TEXT DEFAULT '',
+        account_holder TEXT DEFAULT '',
+        account_number TEXT DEFAULT '',
+        iban TEXT DEFAULT '',
+        currency TEXT DEFAULT 'USD',
+        link_url TEXT DEFAULT '',
+        details JSONB DEFAULT '{}',
+        is_enabled BOOLEAN DEFAULT true,
+        sort_order INTEGER DEFAULT 0,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+    `);
+
+    await client.query(`
+      ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_methods_snapshot JSONB DEFAULT NULL;
+    `);
+
     console.log("All tables created successfully");
 
     const { rows } = await client.query("SELECT COUNT(*) as count FROM company_settings");

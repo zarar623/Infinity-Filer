@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { ArrowLeft, Download, Pencil, Plus, DollarSign, Clock, CheckCircle2 } from "lucide-react";
-import type { Invoice, InvoiceItem, InvoicePayment, CompanySettings } from "@shared/schema";
+import type { Invoice, InvoiceItem, InvoicePayment, CompanySettings, PaymentMethod } from "@shared/schema";
 import logoPath from "@assets/logo_1772131777440.png";
 
 function esc(str: string | null | undefined): string {
@@ -363,15 +363,37 @@ export default function InvoiceDetail() {
 
     ${paymentHistoryHtml}
 
-    ${settings ? `
-    <div class="payment-box">
-      <div class="payment-title">Payment Information</div>
-      <div class="payment-row"><span class="payment-label">Bank Name:</span> ${esc(settings.bank_name)}</div>
-      <div class="payment-row"><span class="payment-label">Account Holder:</span> ${esc(settings.account_holder)}</div>
-      <div class="payment-row"><span class="payment-label">Account Number:</span> ${esc(settings.account_number)}</div>
-      <div class="payment-row"><span class="payment-label">IBAN:</span> ${esc(settings.iban)}</div>
-    </div>
-    ` : ""}
+    ${(() => {
+      const methods: PaymentMethod[] = invoice.payment_methods_snapshot || [];
+      if (methods.length > 0) {
+        return methods.map(m => `
+          <div class="payment-box" style="margin-bottom:8px;">
+            <div class="payment-title">${esc(m.label || m.bank_name || "Payment Method")} ${m.currency ? `<span style="font-size:10px;color:#6b7280;">(${esc(m.currency)})</span>` : ""}</div>
+            ${m.type === "bank_account" ? `
+              ${m.bank_name ? `<div class="payment-row"><span class="payment-label">Bank:</span> ${esc(m.bank_name)}</div>` : ""}
+              ${m.account_holder ? `<div class="payment-row"><span class="payment-label">Account Holder:</span> ${esc(m.account_holder)}</div>` : ""}
+              ${m.account_number ? `<div class="payment-row"><span class="payment-label">Account #:</span> ${esc(m.account_number)}</div>` : ""}
+              ${m.iban ? `<div class="payment-row"><span class="payment-label">IBAN:</span> ${esc(m.iban)}</div>` : ""}
+              ${m.details ? Object.entries(m.details).map(([k, v]) => `<div class="payment-row"><span class="payment-label">${esc(k)}:</span> ${esc(v)}</div>`).join("") : ""}
+            ` : `
+              ${m.link_url ? `<div class="payment-row"><span class="payment-label">Link:</span> <a href="${esc(m.link_url)}" style="color:#2563eb;">${esc(m.link_url)}</a></div>` : ""}
+            `}
+          </div>
+        `).join("");
+      }
+      if (settings) {
+        return `
+          <div class="payment-box">
+            <div class="payment-title">Payment Information</div>
+            <div class="payment-row"><span class="payment-label">Bank Name:</span> ${esc(settings.bank_name)}</div>
+            <div class="payment-row"><span class="payment-label">Account Holder:</span> ${esc(settings.account_holder)}</div>
+            <div class="payment-row"><span class="payment-label">Account Number:</span> ${esc(settings.account_number)}</div>
+            <div class="payment-row"><span class="payment-label">IBAN:</span> ${esc(settings.iban)}</div>
+          </div>
+        `;
+      }
+      return "";
+    })()}
 
     ${invoice.notes ? `
     <div class="notes-box">
@@ -666,17 +688,52 @@ export default function InvoiceDetail() {
             </div>
           )}
 
-          {settings && (
-            <div className="p-5 rounded-lg bg-accent/40 border space-y-1">
-              <h4 className="text-sm font-bold uppercase tracking-wide text-primary">Payment Information</h4>
-              <div className="grid grid-cols-[130px_1fr] gap-y-1 text-sm mt-2">
-                <span className="text-muted-foreground font-medium">Bank Name:</span><span>{settings.bank_name}</span>
-                <span className="text-muted-foreground font-medium">Account Holder:</span><span>{settings.account_holder}</span>
-                <span className="text-muted-foreground font-medium">Account Number:</span><span>{settings.account_number}</span>
-                <span className="text-muted-foreground font-medium">IBAN:</span><span>{settings.iban}</span>
-              </div>
-            </div>
-          )}
+          {(() => {
+            const methods: PaymentMethod[] = invoice.payment_methods_snapshot || [];
+            if (methods.length > 0) {
+              return (
+                <div className="space-y-3">
+                  <h4 className="text-sm font-bold uppercase tracking-wide text-primary">Payment Information</h4>
+                  {methods.map((m, idx) => (
+                    <div key={idx} className="p-4 rounded-lg bg-accent/40 border space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold">{m.label || m.bank_name || "Payment Method"}</span>
+                        {m.currency && <span className="text-xs text-muted-foreground">({m.currency})</span>}
+                      </div>
+                      {m.type === "bank_account" && (
+                        <div className="grid grid-cols-[130px_1fr] gap-y-1 text-sm mt-1">
+                          {m.bank_name && <><span className="text-muted-foreground font-medium">Bank:</span><span>{m.bank_name}</span></>}
+                          {m.account_holder && <><span className="text-muted-foreground font-medium">Account Holder:</span><span>{m.account_holder}</span></>}
+                          {m.account_number && <><span className="text-muted-foreground font-medium">Account #:</span><span>{m.account_number}</span></>}
+                          {m.iban && <><span className="text-muted-foreground font-medium">IBAN:</span><span>{m.iban}</span></>}
+                          {m.details && Object.entries(m.details).map(([k, v]) => (
+                            <><span key={k} className="text-muted-foreground font-medium">{k}:</span><span>{v}</span></>
+                          ))}
+                        </div>
+                      )}
+                      {m.type === "payment_link" && m.link_url && (
+                        <a href={m.link_url} target="_blank" rel="noopener noreferrer" className="text-sm text-blue-600 hover:underline break-all">{m.link_url}</a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              );
+            }
+            if (settings) {
+              return (
+                <div className="p-5 rounded-lg bg-accent/40 border space-y-1">
+                  <h4 className="text-sm font-bold uppercase tracking-wide text-primary">Payment Information</h4>
+                  <div className="grid grid-cols-[130px_1fr] gap-y-1 text-sm mt-2">
+                    <span className="text-muted-foreground font-medium">Bank Name:</span><span>{settings.bank_name}</span>
+                    <span className="text-muted-foreground font-medium">Account Holder:</span><span>{settings.account_holder}</span>
+                    <span className="text-muted-foreground font-medium">Account Number:</span><span>{settings.account_number}</span>
+                    <span className="text-muted-foreground font-medium">IBAN:</span><span>{settings.iban}</span>
+                  </div>
+                </div>
+              );
+            }
+            return null;
+          })()}
 
           {invoice.notes && (
             <div className="p-4 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">

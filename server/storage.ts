@@ -4,7 +4,7 @@ import type {
   Invoice, InsertInvoice, InvoiceItem, Order, OrderNote,
   OrderDocument, OrderActivityLog, CustomerDocument, Reminder, SmtpAccount, InsertSmtp,
   EmailLog, CompanySettings, BundlePackage, BundleItem,
-  InvoicePayment, ComplianceRecord, ComplianceDocument
+  InvoicePayment, ComplianceRecord, ComplianceDocument, PaymentMethod
 } from "@shared/schema";
 
 export interface IStorage {
@@ -84,6 +84,13 @@ export interface IStorage {
   getComplianceHistory(complianceId: number): Promise<any[]>;
   createComplianceHistory(entry: { compliance_id: number; order_id?: number; company_name: string; year: number; type: string; status?: string; due_date: string; notes?: string }): Promise<any>;
   syncAllComplianceRecords(): Promise<{ synced: number; created: number }>;
+
+  getPaymentMethods(): Promise<PaymentMethod[]>;
+  getPaymentMethod(id: number): Promise<PaymentMethod | null>;
+  createPaymentMethod(data: Partial<PaymentMethod>): Promise<PaymentMethod>;
+  updatePaymentMethod(id: number, data: Partial<PaymentMethod>): Promise<PaymentMethod | null>;
+  deletePaymentMethod(id: number): Promise<void>;
+  getEnabledPaymentMethods(): Promise<PaymentMethod[]>;
 
   getDashboardStats(): Promise<any>;
   markOverdueInvoices(): Promise<number>;
@@ -264,10 +271,12 @@ export class SupabaseStorage implements IStorage {
   async createInvoice(input: InsertInvoice, items: Partial<InvoiceItem>[]): Promise<Invoice> {
     const invoiceNumber = generateInvoiceNumber();
     const orderNumber = generateOrderNumber();
+    const enabledMethods = await this.getEnabledPaymentMethods();
     const { data: invoice, error } = await supabase.from("invoices").insert({
       ...input,
       invoice_number: invoiceNumber,
       order_number: orderNumber,
+      payment_methods_snapshot: enabledMethods.length > 0 ? enabledMethods : null,
     }).select().single();
     if (error) throw error;
 
@@ -300,7 +309,8 @@ export class SupabaseStorage implements IStorage {
   }
 
   async updateInvoice(id: number, input: Partial<Invoice>): Promise<Invoice | null> {
-    const { data, error } = await supabase.from("invoices").update(input).eq("id", id).select().single();
+    const { payment_methods_snapshot, ...rest } = input as any;
+    const { data, error } = await supabase.from("invoices").update(rest).eq("id", id).select().single();
     if (error) throw error;
     return data;
   }
@@ -546,6 +556,43 @@ export class SupabaseStorage implements IStorage {
     const { data, error } = await supabase.from("company_settings").insert(input).select().single();
     if (error) throw error;
     return data;
+  }
+
+  async getPaymentMethods(): Promise<PaymentMethod[]> {
+    const { data, error } = await supabase.from("payment_methods").select("*").order("sort_order", { ascending: true });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async getPaymentMethod(id: number): Promise<PaymentMethod | null> {
+    const { data, error } = await supabase.from("payment_methods").select("*").eq("id", id).single();
+    if (error) return null;
+    return data;
+  }
+
+  async createPaymentMethod(input: Partial<PaymentMethod>): Promise<PaymentMethod> {
+    const { data: maxOrder } = await supabase.from("payment_methods").select("sort_order").order("sort_order", { ascending: false }).limit(1).single();
+    const sortOrder = maxOrder ? maxOrder.sort_order + 1 : 0;
+    const { data, error } = await supabase.from("payment_methods").insert({ ...input, sort_order: input.sort_order ?? sortOrder }).select().single();
+    if (error) throw error;
+    return data;
+  }
+
+  async updatePaymentMethod(id: number, input: Partial<PaymentMethod>): Promise<PaymentMethod | null> {
+    const { data, error } = await supabase.from("payment_methods").update(input).eq("id", id).select().single();
+    if (error) throw error;
+    return data;
+  }
+
+  async deletePaymentMethod(id: number): Promise<void> {
+    const { error } = await supabase.from("payment_methods").delete().eq("id", id);
+    if (error) throw error;
+  }
+
+  async getEnabledPaymentMethods(): Promise<PaymentMethod[]> {
+    const { data, error } = await supabase.from("payment_methods").select("*").eq("is_enabled", true).order("sort_order", { ascending: true });
+    if (error) throw error;
+    return data || [];
   }
 
   async getInvoicePayments(invoiceId: number): Promise<InvoicePayment[]> {

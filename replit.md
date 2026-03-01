@@ -72,6 +72,12 @@ shared/
 - Reminders system
 - Reports
 - Company settings
+- Multi-payment methods: supports multiple bank accounts and payment links (e.g., Wise)
+  - `payment_methods` table: type (bank_account/payment_link), label, bank details, currency, link_url, custom details (JSONB), is_enabled, sort_order
+  - Enable/disable individual methods; only enabled methods appear on new invoices
+  - `payment_methods_snapshot` JSONB column on invoices: freezes enabled methods at invoice creation time
+  - Invoices display snapshot methods (frozen) or fall back to legacy company_settings bank details
+  - Settings page: add/edit/delete/enable/disable payment methods with live preview
 
 ## Environment Variables
 

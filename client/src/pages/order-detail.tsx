@@ -50,7 +50,8 @@ export default function OrderDetail() {
     referred_by: "", notes: ""
   });
 
-  const [confirmDialog, setConfirmDialog] = useState<{ open: boolean; item: string; newStatus: "pending" | "delivered" }>({ open: false, item: "", newStatus: "delivered" });
+  const [confirmDialog, setConfirmDialog] = useState<{ open: boolean; item: string; newStatus: "pending" | "delivered"; isBulk?: boolean; bulkItems?: string[] }>({ open: false, item: "", newStatus: "delivered" });
+  const [completeOrderDialog, setCompleteOrderDialog] = useState(false);
   const [includeDialog, setIncludeDialog] = useState<{ open: boolean; item: string }>({ open: false, item: "" });
   const [includeNote, setIncludeNote] = useState("");
   const [includeFiles, setIncludeFiles] = useState<IncludeFile[]>([]);
@@ -259,14 +260,39 @@ export default function OrderDetail() {
   };
 
   const confirmStatusChange = () => {
-    const { item, newStatus } = confirmDialog;
+    const { item, newStatus, isBulk, bulkItems } = confirmDialog;
     const updated = { ...includesMeta };
-    updated[item] = {
-      status: newStatus,
-      note: updated[item]?.note || "",
-    };
-    updateMutation.mutate({ includes_meta: updated } as any);
+
+    if (isBulk && bulkItems) {
+      bulkItems.forEach(inc => {
+        updated[inc] = { status: newStatus, note: updated[inc]?.note || "" };
+      });
+    } else {
+      updated[item] = { status: newStatus, note: updated[item]?.note || "" };
+    }
+
+    updateMutation.mutate({ includes_meta: updated } as any, {
+      onSuccess: () => {
+        const allIncludes = order?.includes || [];
+        const allDeliveredNow = allIncludes.every(inc => (updated[inc]?.status || "pending") === "delivered");
+        if (allDeliveredNow && allIncludes.length > 0 && order?.status !== "completed") {
+          setCompleteOrderDialog(true);
+        }
+      },
+    });
     setConfirmDialog({ open: false, item: "", newStatus: "delivered" });
+  };
+
+  const handleMarkAllDelivered = (sg: ServiceGroup) => {
+    const pendingItems = sg.includes.filter(inc => getIncludeStatus(inc) !== "delivered");
+    if (pendingItems.length === 0) return;
+    setConfirmDialog({
+      open: true,
+      item: sg.name,
+      newStatus: "delivered",
+      isBulk: true,
+      bulkItems: pendingItems,
+    });
   };
 
   const openIncludeDialog = (item: string) => {
@@ -481,29 +507,41 @@ export default function OrderDetail() {
                   const isExpanded = expandedServices[sg.key] !== false;
                   return (
                     <div key={sg.key} className={`rounded-lg border overflow-hidden ${sg.allDelivered ? "border-green-200 dark:border-green-800" : "border-red-200 dark:border-red-800"}`}>
-                      <button
-                        onClick={() => toggleServiceExpanded(sg.key)}
-                        className={`w-full flex items-center gap-2 px-3 py-2 text-left transition-colors ${
+                      <div className={`flex items-center gap-2 px-3 py-2 transition-colors ${
                           sg.allDelivered
-                            ? "bg-green-50 hover:bg-green-100 dark:bg-green-950/30 dark:hover:bg-green-950/50"
-                            : "bg-red-50 hover:bg-red-100 dark:bg-red-950/30 dark:hover:bg-red-950/50"
-                        }`}
-                      >
-                        {sg.allDelivered ? (
-                          <CheckCircle2 className="h-4 w-4 text-green-600 dark:text-green-400 shrink-0" />
-                        ) : (
-                          <Clock className="h-4 w-4 text-red-600 dark:text-red-400 shrink-0" />
-                        )}
-                        <span className={`text-sm font-medium flex-1 min-w-0 truncate ${
-                          sg.allDelivered ? "text-green-800 dark:text-green-300" : "text-red-800 dark:text-red-300"
+                            ? "bg-green-50 dark:bg-green-950/30"
+                            : "bg-red-50 dark:bg-red-950/30"
                         }`}>
-                          {sg.name}
-                        </span>
-                        <span className={`text-xs shrink-0 ${sg.allDelivered ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"}`}>
-                          {sg.deliveredCount}/{sg.includes.length}
-                        </span>
-                        {isExpanded ? <ChevronUp className="h-3.5 w-3.5 text-muted-foreground shrink-0" /> : <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
-                      </button>
+                        <button
+                          onClick={() => toggleServiceExpanded(sg.key)}
+                          className="flex items-center gap-2 flex-1 min-w-0 text-left"
+                        >
+                          {sg.allDelivered ? (
+                            <CheckCircle2 className="h-4 w-4 text-green-600 dark:text-green-400 shrink-0" />
+                          ) : (
+                            <Clock className="h-4 w-4 text-red-600 dark:text-red-400 shrink-0" />
+                          )}
+                          <span className={`text-sm font-medium flex-1 min-w-0 truncate ${
+                            sg.allDelivered ? "text-green-800 dark:text-green-300" : "text-red-800 dark:text-red-300"
+                          }`}>
+                            {sg.name}
+                          </span>
+                          <span className={`text-xs shrink-0 ${sg.allDelivered ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"}`}>
+                            {sg.deliveredCount}/{sg.includes.length}
+                          </span>
+                          {isExpanded ? <ChevronUp className="h-3.5 w-3.5 text-muted-foreground shrink-0" /> : <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
+                        </button>
+                        {!sg.allDelivered && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-6 px-2 text-[11px] shrink-0 border-green-300 text-green-700 hover:bg-green-100 dark:border-green-700 dark:text-green-400"
+                            onClick={(e) => { e.stopPropagation(); handleMarkAllDelivered(sg); }}
+                          >
+                            <CheckCircle2 className="h-3 w-3 mr-0.5" />Mark All Delivered
+                          </Button>
+                        )}
+                      </div>
                       {isExpanded && (
                         <div className="divide-y border-t">
                           {sg.includes.map((inc, i) => {
@@ -911,13 +949,23 @@ export default function OrderDetail() {
       <Dialog open={confirmDialog.open} onOpenChange={(open) => setConfirmDialog(prev => ({ ...prev, open }))}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Confirm Status Change</DialogTitle>
+            <DialogTitle>{confirmDialog.isBulk ? "Mark All Delivered" : "Confirm Status Change"}</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Are you sure you want to mark <span className="font-semibold text-foreground">"{confirmDialog.item}"</span> as{" "}
-            <span className={`font-semibold ${confirmDialog.newStatus === "delivered" ? "text-green-600" : "text-red-600"}`}>
-              {confirmDialog.newStatus}
-            </span>?
+            {confirmDialog.isBulk ? (
+              <>
+                Mark all <span className="font-semibold text-foreground">{confirmDialog.bulkItems?.length} pending items</span> in{" "}
+                <span className="font-semibold text-foreground">"{confirmDialog.item}"</span> as{" "}
+                <span className="font-semibold text-green-600">delivered</span>?
+              </>
+            ) : (
+              <>
+                Are you sure you want to mark <span className="font-semibold text-foreground">"{confirmDialog.item}"</span> as{" "}
+                <span className={`font-semibold ${confirmDialog.newStatus === "delivered" ? "text-green-600" : "text-red-600"}`}>
+                  {confirmDialog.newStatus}
+                </span>?
+              </>
+            )}
           </p>
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setConfirmDialog(prev => ({ ...prev, open: false }))}>
@@ -927,7 +975,35 @@ export default function OrderDetail() {
               onClick={confirmStatusChange}
               className={confirmDialog.newStatus === "delivered" ? "bg-green-600 hover:bg-green-700" : "bg-red-600 hover:bg-red-700"}
             >
-              {confirmDialog.newStatus === "delivered" ? "Mark Delivered" : "Mark Pending"}
+              {confirmDialog.isBulk ? "Mark All Delivered" : confirmDialog.newStatus === "delivered" ? "Mark Delivered" : "Mark Pending"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={completeOrderDialog} onOpenChange={setCompleteOrderDialog}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <CheckCircle2 className="h-5 w-5 text-green-600" />
+              All Items Delivered!
+            </DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            All items in this order have been marked as delivered. Would you like to mark the order as <span className="font-semibold text-green-600">completed</span>?
+          </p>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setCompleteOrderDialog(false)}>
+              Not Now
+            </Button>
+            <Button
+              className="bg-green-600 hover:bg-green-700"
+              onClick={() => {
+                updateMutation.mutate({ status: "completed" } as any);
+                setCompleteOrderDialog(false);
+              }}
+            >
+              <CheckCircle2 className="h-4 w-4 mr-1" />Mark Completed
             </Button>
           </DialogFooter>
         </DialogContent>

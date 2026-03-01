@@ -458,26 +458,31 @@ export default function OrderDetail() {
       ? [{ key: "svc-fallback", name: order.service_type, state: order.state || "" }]
       : [];
 
-  const findTriggerService = (itemName: string): { key: string; name: string } | null => {
+  const findTriggerService = (itemName: string): { key: string; name: string; state: string } | null => {
     const lower = itemName.toLowerCase();
     for (const sg of serviceGroups) {
       if (!sg.includes.includes(itemName)) continue;
       const sgLower = sg.name.toLowerCase();
       if (sgLower.includes("llc")) {
-        if (lower.includes("article") || lower.includes("company formation") || lower.includes("formation")) return { key: sg.key, name: sg.name };
+        if (lower.includes("article") || lower.includes("company formation") || lower.includes("formation")) return { key: sg.key, name: sg.name, state: sg.state };
       } else if (sgLower.includes("c-corp") || sgLower.includes("c corp") || sgLower.includes("ccorp")) {
-        if (lower.includes("article") || lower.includes("incorporation") || lower.includes("company formation") || lower.includes("formation")) return { key: sg.key, name: sg.name };
+        if (lower.includes("article") || lower.includes("incorporation") || lower.includes("company formation") || lower.includes("formation")) return { key: sg.key, name: sg.name, state: sg.state };
       } else if (sgLower.includes("itin")) {
-        if (lower.includes("itin") || lower.includes("confirmation") || lower.includes("number")) return { key: sg.key, name: sg.name };
+        if (lower.includes("itin") || lower.includes("confirmation") || lower.includes("number")) return { key: sg.key, name: sg.name, state: sg.state };
       } else if (sgLower.includes("trademark")) {
-        if (lower.includes("trademark") || lower.includes("registration") || lower.includes("certificate") || lower.includes("confirmation")) return { key: sg.key, name: sg.name };
+        if (lower.includes("trademark") || lower.includes("registration") || lower.includes("certificate") || lower.includes("confirmation")) return { key: sg.key, name: sg.name, state: sg.state };
       } else if (sgLower.includes("tax")) {
-        if (lower.includes("filing") || lower.includes("confirmation") || lower.includes("return") || lower.includes("tax")) return { key: sg.key, name: sg.name };
+        if (lower.includes("filing") || lower.includes("confirmation") || lower.includes("return") || lower.includes("tax")) return { key: sg.key, name: sg.name, state: sg.state };
       } else {
-        if (lower.includes("formation") || lower.includes("confirmation") || lower.includes("certificate") || lower.includes("registration") || lower.includes("approval")) return { key: sg.key, name: sg.name };
+        if (lower.includes("formation") || lower.includes("confirmation") || lower.includes("certificate") || lower.includes("registration") || lower.includes("approval")) return { key: sg.key, name: sg.name, state: sg.state };
       }
     }
     return null;
+  };
+
+  const getServiceState = (sgKey: string): string => {
+    const svc = formationServiceItems.find(s => s.key === sgKey);
+    return svc?.state || "";
   };
 
   const checkFormationDateTrigger = (itemName: string) => {
@@ -493,15 +498,23 @@ export default function OrderDetail() {
   const confirmFormationDate = () => {
     const { serviceKey, serviceName, date } = formationDatePrompt;
     if (date) {
-      updateFormationDate(serviceKey, serviceName, "date", date);
+      const label = getFormationLabel(serviceName);
+      const itemState = getServiceState(serviceKey);
+      const current = formationDates[serviceKey] || { date: "", state: itemState, service_name: serviceName, label };
+      const updatedEntry = { ...current, date, state: current.state || itemState, service_name: serviceName, label };
+      updateMutation.mutate({ formation_dates: { [serviceKey]: updatedEntry } });
     }
     setFormationDatePrompt({ open: false, serviceKey: "", serviceName: "", date: "", label: "" });
   };
 
   const updateFormationDate = (sgKey: string, sgName: string, field: "date" | "state", value: string) => {
     const label = getFormationLabel(sgName);
-    const current = formationDates[sgKey] || { date: "", state: "", service_name: sgName, label };
+    const itemState = getServiceState(sgKey);
+    const current = formationDates[sgKey] || { date: "", state: itemState, service_name: sgName, label };
     const updatedEntry = { ...current, [field]: value, service_name: sgName, label };
+    if (!updatedEntry.state && itemState) {
+      updatedEntry.state = itemState;
+    }
     updateMutation.mutate({ formation_dates: { [sgKey]: updatedEntry } });
   };
 

@@ -397,17 +397,6 @@ export async function registerRoutes(
     try {
       const orderId = Number(req.params.id);
       const oldOrder = await storage.getOrder(orderId);
-
-      if (req.body.formation_dates && oldOrder) {
-        const existing = oldOrder.formation_dates || {};
-        const incoming = req.body.formation_dates;
-        const merged: Record<string, any> = { ...existing };
-        for (const key of Object.keys(incoming)) {
-          merged[key] = { ...(existing[key] || {}), ...incoming[key] };
-        }
-        req.body.formation_dates = merged;
-      }
-
       const data = await storage.updateOrder(orderId, req.body);
 
       if (oldOrder && data) {

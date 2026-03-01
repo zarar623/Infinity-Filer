@@ -310,6 +310,17 @@ export class SupabaseStorage implements IStorage {
   }
 
   async updateOrder(id: number, input: Partial<Order>): Promise<Order | null> {
+    if (input.formation_dates) {
+      const existing = await this.getOrder(id);
+      if (existing) {
+        const merged: Record<string, any> = { ...(existing.formation_dates || {}) };
+        const incoming = input.formation_dates as Record<string, any>;
+        for (const key of Object.keys(incoming)) {
+          merged[key] = { ...(merged[key] || {}), ...incoming[key] };
+        }
+        input = { ...input, formation_dates: merged as any };
+      }
+    }
     const { data, error } = await supabase.from("orders").update(input).eq("id", id).select().single();
     if (error) throw error;
     return data;

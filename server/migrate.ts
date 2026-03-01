@@ -338,6 +338,21 @@ export async function runMigrations() {
       );
     `);
 
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS compliance_history (
+        id SERIAL PRIMARY KEY,
+        compliance_id INTEGER REFERENCES compliance_records(id) ON DELETE CASCADE,
+        order_id INTEGER,
+        company_name TEXT DEFAULT '',
+        year INTEGER NOT NULL,
+        type TEXT NOT NULL,
+        status TEXT DEFAULT 'completed',
+        due_date TEXT DEFAULT '',
+        completed_at TIMESTAMPTZ DEFAULT NOW(),
+        notes TEXT DEFAULT ''
+      );
+    `);
+
     console.log("All tables created successfully");
 
     const { rows } = await client.query("SELECT COUNT(*) as count FROM company_settings");

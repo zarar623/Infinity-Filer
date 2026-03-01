@@ -361,6 +361,19 @@ export interface ComplianceDocument {
   created_at: string;
 }
 
+export interface ComplianceHistory {
+  id: number;
+  compliance_id: number;
+  order_id: number | null;
+  company_name: string;
+  year: number;
+  type: string;
+  status: string;
+  due_date: string;
+  completed_at: string;
+  notes: string;
+}
+
 export const US_STATES = [
   "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut",
   "Delaware", "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa",

@@ -108,11 +108,16 @@ export default function Dashboard() {
       const data = await res.json();
       queryClient.setQueryData([dashboardUrl], data.stats);
       queryClient.invalidateQueries({ queryKey: ["/api/invoices"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/compliance-records"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/reminders"] });
+      const parts: string[] = [];
+      if (data.overdueCount > 0) parts.push(`${data.overdueCount} invoice(s) updated`);
+      if (data.complianceSync?.synced > 0 || data.complianceSync?.created > 0)
+        parts.push(`Compliance: ${data.complianceSync.synced} synced, ${data.complianceSync.created} created`);
+      if (data.remindersCreated > 0) parts.push(`${data.remindersCreated} reminder(s) generated`);
       toast({
         title: "Database Refreshed",
-        description: data.overdueCount > 0
-          ? `${data.overdueCount} invoice(s) status updated`
-          : "All data is up to date",
+        description: parts.length > 0 ? parts.join(" | ") : "All data is up to date",
       });
     } catch {
       toast({ title: "Refresh Failed", description: "Could not refresh data", variant: "destructive" });

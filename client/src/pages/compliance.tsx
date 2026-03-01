@@ -17,7 +17,7 @@ import {
   ChevronDown, ChevronUp, Calendar, AlertTriangle, Clock, ExternalLink, RefreshCw,
   CheckCircle2, Undo2
 } from "lucide-react";
-import type { ComplianceRecord, SmtpAccount, ComplianceDocument, Reminder } from "@shared/schema";
+import type { ComplianceRecord, SmtpAccount, ComplianceDocument, Reminder, ComplianceHistory } from "@shared/schema";
 
 const WHATSAPP_NUMBER = "923203682461";
 
@@ -152,6 +152,7 @@ export default function Compliance() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["/api/compliance-records"] });
       queryClient.invalidateQueries({ queryKey: ["/api/reminders"] });
+      queryClient.invalidateQueries({ predicate: (q) => (q.queryKey[0] as string)?.includes("/history") });
 
       if (undoState?.timer) clearTimeout(undoState.timer);
       const timer = setTimeout(() => {
@@ -193,6 +194,7 @@ export default function Compliance() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/compliance-records"] });
       queryClient.invalidateQueries({ queryKey: ["/api/reminders"] });
+      queryClient.invalidateQueries({ predicate: (q) => (q.queryKey[0] as string)?.includes("/history") });
       toast({ title: "Marked as submitted and shifted to next year" });
       setMarkSubmittedOpen(false);
       setMarkSubmittedFile(null);
@@ -545,6 +547,11 @@ function ComplianceCard({
     enabled: expanded,
   });
 
+  const { data: history = [] } = useQuery<ComplianceHistory[]>({
+    queryKey: [`/api/compliance-records/${record.id}/history`],
+    enabled: expanded,
+  });
+
   return (
     <Card className={`transition-all ${isOverdue ? "border-red-400 bg-red-50/30" : isUrgent ? "border-amber-400 bg-amber-50/30" : ""}`}>
       <CardContent className="p-0">
@@ -725,6 +732,29 @@ function ComplianceCard({
                 </div>
               )}
             </div>
+
+            {history.length > 0 && (
+              <div className="space-y-3">
+                <h4 className="font-semibold text-sm flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-600" />Compliance History</h4>
+                <div className="space-y-2">
+                  {history.map(h => (
+                    <div key={h.id} className="flex items-center justify-between bg-emerald-50/50 border border-emerald-200 rounded-lg p-2 text-sm">
+                      <div className="flex items-center gap-2">
+                        <Badge className="text-[10px] bg-emerald-100 text-emerald-800 border-emerald-200">{h.year}</Badge>
+                        <span className="font-medium">{h.type === "annual_report" ? "Annual Report" : "Federal Tax"}</span>
+                        <span className="text-xs text-muted-foreground">Due: {h.due_date}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge className="text-[10px] bg-emerald-100 text-emerald-800 border-emerald-200">
+                          {h.status === "completed" ? "Completed" : h.status}
+                        </Badge>
+                        <span className="text-[10px] text-muted-foreground">{new Date(h.completed_at).toLocaleDateString()}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {reminders.length > 0 && (
               <div className="space-y-3">

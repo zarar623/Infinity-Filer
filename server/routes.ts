@@ -41,10 +41,12 @@ export async function registerRoutes(
   app.get("/api/refresh-database", async (req, res) => {
     try {
       const overdueCount = await storage.markOverdueInvoices();
+      const complianceSync = await storage.syncAllComplianceRecords();
+      const remindersCreated = await storage.generateComplianceReminders();
       const startDate = req.query.startDate as string | undefined;
       const endDate = req.query.endDate as string | undefined;
       const stats = await storage.getDashboardStats(startDate, endDate);
-      res.json({ overdueCount, stats });
+      res.json({ overdueCount, complianceSync, remindersCreated, stats });
     } catch (e) { res.status(500).json({ message: (e as Error).message }); }
   });
 
@@ -807,8 +809,21 @@ export async function registerRoutes(
       const record = existing.find(r => r.id === id);
 
       if (req.body.federal_tax_status === "submitted" && record && record.formation_date) {
-        const currentDue = record.federal_tax_due ? new Date(record.federal_tax_due) : new Date();
-        const nextYear = currentDue.getFullYear() + 1;
+        const currentDue = record.federal_tax_due || "";
+        const currentDueYear = currentDue ? new Date(currentDue).getFullYear() : new Date().getFullYear();
+
+        await storage.createComplianceHistory({
+          compliance_id: id,
+          order_id: record.order_id,
+          company_name: record.company_name,
+          year: currentDueYear,
+          type: "federal_tax",
+          status: "completed",
+          due_date: currentDue,
+          notes: `Federal tax for ${currentDueYear} marked as submitted`,
+        });
+
+        const nextYear = currentDueYear + 1;
         const isPartnership = record.llc_type === "multi-member";
         const month = isPartnership ? "03" : "04";
         req.body.federal_tax_due = `${nextYear}-${month}-15`;
@@ -818,7 +833,20 @@ export async function registerRoutes(
 
       if (req.body.annual_report_status === "submitted" && record && record.annual_report_due) {
         const currentDue = new Date(record.annual_report_due);
-        const nextYear = currentDue.getFullYear() + 1;
+        const currentDueYear = currentDue.getFullYear();
+
+        await storage.createComplianceHistory({
+          compliance_id: id,
+          order_id: record.order_id,
+          company_name: record.company_name,
+          year: currentDueYear,
+          type: "annual_report",
+          status: "completed",
+          due_date: record.annual_report_due,
+          notes: `Annual report for ${currentDueYear} marked as submitted`,
+        });
+
+        const nextYear = currentDueYear + 1;
         const newDue = new Date(nextYear, currentDue.getMonth(), 1);
         const targetDay = Math.min(currentDue.getDate(), new Date(nextYear, currentDue.getMonth() + 1, 0).getDate());
         newDue.setDate(targetDay);
@@ -1015,6 +1043,33 @@ export async function registerRoutes(
         reminder_count: record.reminder_count,
       };
 
+      if (record.annual_report_due) {
+        const arYear = new Date(record.annual_report_due).getFullYear();
+        await storage.createComplianceHistory({
+          compliance_id: complianceId,
+          order_id: record.order_id,
+          company_name: record.company_name,
+          year: arYear,
+          type: "annual_report",
+          status: "completed",
+          due_date: record.annual_report_due,
+          notes: `Annual report for ${arYear} — advanced to next year`,
+        });
+      }
+      if (record.federal_tax_due) {
+        const ftYear = new Date(record.federal_tax_due).getFullYear();
+        await storage.createComplianceHistory({
+          compliance_id: complianceId,
+          order_id: record.order_id,
+          company_name: record.company_name,
+          year: ftYear,
+          type: "federal_tax",
+          status: "completed",
+          due_date: record.federal_tax_due,
+          notes: `Federal tax for ${ftYear} — advanced to next year`,
+        });
+      }
+
       const updates: Partial<ComplianceRecord> = {};
 
       if (record.annual_report_due) {
@@ -1063,6 +1118,14 @@ export async function registerRoutes(
       const updated = await storage.updateComplianceRecord(complianceId, updates);
       res.json(updated);
     } catch (e) { res.status(400).json({ message: (e as Error).message }); }
+  });
+
+  app.get("/api/compliance-records/:id/history", async (req, res) => {
+    try {
+      const complianceId = Number(req.params.id);
+      const history = await storage.getComplianceHistory(complianceId);
+      res.json(history);
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
   });
 
   app.get("/api/smtp-accounts", async (_req, res) => {

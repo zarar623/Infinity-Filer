@@ -127,22 +127,29 @@ npm run db:push   # Push schema changes to Supabase
   - "Send Both Reminders" button for sending annual report + federal tax reminders together
   - Individual reminder sending per Annual Report or Federal Tax (Email, WhatsApp, or Both)
 - **Compliance Documents**: `compliance_documents` table with compliance_id, file_name, document_name, dropbox_path, document_type
+- **Compliance History**: `compliance_history` table tracks completed filings (year, type, due_date, completed_at); records logged when marking submitted or advancing year; shown in green cards on compliance detail view
+- **Date Calculation Rules**:
+  - If formation year > current year (future formation): due dates start in formationYear+1
+  - If formation year === current year: due dates start in currentYear+1
+  - If formation in past: use nearest upcoming deadline
+- **Dashboard Refresh Sync**: "Refresh Database" button now also syncs all compliance records (recalculates dates from formation data) and generates compliance reminders
 - **Send Reminder API**: `POST /api/compliance-records/:id/send-reminder` — sends email via SMTP, returns WhatsApp deep link, logs reminder
 - **Advance Year API**: `POST /api/compliance-records/:id/advance-year` — advances annual_report_due and federal_tax_due to next year
 - **Reminder Detail Dialog**: Click any reminder to see full details, linked compliance record, send via Email/WhatsApp/Both
 - **API Routes**:
   - `GET /api/compliance-records` — list all
-  - `GET /api/orders/:id/compliance` — per order
+  - `GET /api/orders/:id/compliance` — per order (only records for that specific order)
   - `POST /api/orders/:id/compliance` — create/update (with `{auto: true}` triggers auto-creation from formation dates)
-  - `PATCH /api/compliance-records/:id` — update status
+  - `PATCH /api/compliance-records/:id` — update status (auto-logs history + advances to next year on submit)
   - `DELETE /api/compliance-records/:id` — delete a record
   - `GET /api/compliance-records/:id/documents` — list compliance documents
   - `POST /api/compliance-records/:id/documents` — upload compliance document
   - `DELETE /api/compliance-documents/:id` — delete compliance document
   - `GET /api/compliance-documents/:id/download` — download compliance document
   - `POST /api/compliance-records/:id/send-reminder` — send reminder via email/whatsapp
-  - `POST /api/compliance-records/:id/advance-year` — advance due dates to next year (returns previousState for undo)
+  - `POST /api/compliance-records/:id/advance-year` — advance due dates to next year (returns previousState for undo, logs history)
   - `POST /api/compliance-records/:id/undo-advance` — undo advance (restore previous dates)
+  - `GET /api/compliance-records/:id/history` — get completion history for a compliance record
 
 ## Deployment
 

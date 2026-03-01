@@ -81,6 +81,10 @@ export interface IStorage {
   deleteComplianceDocument(id: number): Promise<void>;
   getComplianceDocumentById(id: number): Promise<ComplianceDocument | null>;
 
+  getComplianceHistory(complianceId: number): Promise<any[]>;
+  createComplianceHistory(entry: { compliance_id: number; order_id?: number; company_name: string; year: number; type: string; status?: string; due_date: string; notes?: string }): Promise<any>;
+  syncAllComplianceRecords(): Promise<{ synced: number; created: number }>;
+
   getDashboardStats(): Promise<any>;
   markOverdueInvoices(): Promise<number>;
   generateComplianceReminders(): Promise<number>;
@@ -782,6 +786,156 @@ export class SupabaseStorage implements IStorage {
     return data;
   }
 
+  async getComplianceHistory(complianceId: number): Promise<any[]> {
+    const { data, error } = await supabase
+      .from("compliance_history")
+      .select("*")
+      .eq("compliance_id", complianceId)
+      .order("completed_at", { ascending: false });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async createComplianceHistory(entry: {
+    compliance_id: number;
+    order_id?: number;
+    company_name: string;
+    year: number;
+    type: string;
+    status?: string;
+    due_date: string;
+    notes?: string;
+  }): Promise<any> {
+    const { data, error } = await supabase
+      .from("compliance_history")
+      .insert({
+        compliance_id: entry.compliance_id,
+        order_id: entry.order_id || null,
+        company_name: entry.company_name,
+        year: entry.year,
+        type: entry.type,
+        status: entry.status || "completed",
+        due_date: entry.due_date,
+        notes: entry.notes || "",
+      })
+      .select()
+      .single();
+    if (error) throw error;
+    return data;
+  }
+
+  async syncAllComplianceRecords(): Promise<{ synced: number; created: number }> {
+    let synced = 0;
+    let created = 0;
+
+    const { data: orders } = await supabase.from("orders").select("*");
+    if (!orders) return { synced, created };
+
+    for (const order of orders) {
+      const formationDates = order.formation_dates || {};
+      if (Object.keys(formationDates).length === 0) continue;
+
+      const invoiceItems = order.invoice_id
+        ? await this.getInvoiceItems(order.invoice_id)
+        : [];
+
+      const serviceIds = Array.from(new Set(invoiceItems.map((item: any) => item.service_id).filter(Boolean)));
+      let servicesMap: Record<number, any> = {};
+      if (serviceIds.length > 0) {
+        const { data: services } = await supabase
+          .from("services")
+          .select("*")
+          .in("id", serviceIds as number[]);
+        if (services) {
+          servicesMap = Object.fromEntries(services.map((s: any) => [s.id, s]));
+        }
+      }
+
+      for (const [key, entry] of Object.entries(formationDates) as [string, any][]) {
+        if (!entry.date) continue;
+
+        const matchingItem = invoiceItems.find((item: any) => {
+          if (item.description === entry.service_name || item.description === entry.label) return true;
+          if (item.service_id && servicesMap[item.service_id]) {
+            const svc = servicesMap[item.service_id];
+            if (svc.name === entry.service_name) return true;
+          }
+          if (item.description && entry.service_name && item.description.includes(entry.service_name.split(" (")[0])) return true;
+          return false;
+        });
+
+        let service: any = null;
+        if (matchingItem?.service_id && servicesMap[matchingItem.service_id]) {
+          service = servicesMap[matchingItem.service_id];
+        }
+        if (!service) {
+          for (const item of invoiceItems) {
+            if (item.service_id && servicesMap[item.service_id]) {
+              const svc = servicesMap[item.service_id];
+              const cat = svc.category?.toLowerCase() || "";
+              if ((cat.includes("llc") || cat.includes("corp")) && cat.includes("formation")) {
+                if (svc.state === entry.state || !entry.state) {
+                  service = svc;
+                  break;
+                }
+              }
+            }
+          }
+        }
+
+        const serviceCategory = service?.category || "";
+        const isFormation = serviceCategory.toLowerCase().includes("formation") ||
+          serviceCategory.toLowerCase().includes("llc") ||
+          serviceCategory.toLowerCase().includes("corp");
+        if (!isFormation && serviceCategory) continue;
+
+        const llcType = matchingItem?.llc_type || "";
+        const annualReportDeadline = service?.annual_report_deadline || "";
+        const annualReportDue = calculateAnnualReportDue(entry.state || "", entry.date, annualReportDeadline);
+        const federalTaxDue = calculateFederalTaxDue(entry.date, serviceCategory, llcType);
+
+        const existing = await this.getComplianceRecordsByOrder(order.id);
+        const match = existing.find((r: any) => r.service_name === (entry.service_name || entry.label) && r.state === (entry.state || ""));
+
+        if (match) {
+          const needsUpdate = match.annual_report_due !== annualReportDue || match.federal_tax_due !== federalTaxDue ||
+            match.formation_date !== entry.date || match.llc_type !== (llcType || match.llc_type);
+          if (needsUpdate) {
+            await this.updateComplianceRecord(match.id, {
+              formation_date: entry.date,
+              state: entry.state || match.state,
+              annual_report_due: annualReportDue,
+              federal_tax_due: federalTaxDue,
+              llc_type: llcType || match.llc_type,
+            });
+            synced++;
+          }
+        } else {
+          await this.createComplianceRecord({
+            order_id: order.id,
+            customer_id: order.customer_id,
+            customer_name: order.customer_name,
+            company_name: order.company_name,
+            service_name: entry.service_name || entry.label || "",
+            service_category: serviceCategory,
+            state: entry.state || "",
+            llc_type: llcType,
+            formation_date: entry.date,
+            annual_report_due: annualReportDue,
+            annual_report_status: "pending",
+            federal_tax_due: federalTaxDue,
+            federal_tax_status: "pending",
+            federal_tax_reminder_date: "",
+            reminder_count: 0,
+          });
+          created++;
+        }
+      }
+    }
+
+    return { synced, created };
+  }
+
   async generateComplianceReminders(): Promise<number> {
     const { data: records, error } = await supabase
       .from("compliance_records")
@@ -1020,8 +1174,8 @@ export function calculateAnnualReportDue(state: string, formationDate: string, a
 
   if (deadlineLower === "anniversary month" || deadlineLower === "anniversary date") {
     const formationYear = fd.getFullYear();
-    if (formationYear === currentYear) {
-      const d = new Date(currentYear + 1, formationMonth, formationDay);
+    if (formationYear >= currentYear) {
+      const d = new Date(formationYear + 1, formationMonth, formationDay);
       return d.toISOString().split("T")[0];
     }
     let year = currentYear;
@@ -1033,8 +1187,8 @@ export function calculateAnnualReportDue(state: string, formationDate: string, a
 
   if (deadlineLower === "end of anniversary month") {
     const formationYear = fd.getFullYear();
-    if (formationYear === currentYear) {
-      const d = new Date(currentYear + 1, formationMonth + 1, 0);
+    if (formationYear >= currentYear) {
+      const d = new Date(formationYear + 1, formationMonth + 1, 0);
       return d.toISOString().split("T")[0];
     }
     let year = currentYear;
@@ -1052,8 +1206,8 @@ export function calculateAnnualReportDue(state: string, formationDate: string, a
     const day = parseInt(fixedDateMatch[1]);
     const month = months[fixedDateMatch[2]];
     const formationYear = fd.getFullYear();
-    if (formationYear === currentYear) {
-      return new Date(currentYear + 1, month, day).toISOString().split("T")[0];
+    if (formationYear >= currentYear) {
+      return new Date(formationYear + 1, month, day).toISOString().split("T")[0];
     }
     let year = currentYear;
     const candidate = new Date(year, month, day);
@@ -1067,8 +1221,8 @@ export function calculateAnnualReportDue(state: string, formationDate: string, a
     const month = months[reverseDateMatch[1]];
     const day = reverseDateMatch[2] ? parseInt(reverseDateMatch[2]) : 1;
     const formationYear = fd.getFullYear();
-    if (formationYear === currentYear) {
-      return new Date(currentYear + 1, month, day).toISOString().split("T")[0];
+    if (formationYear >= currentYear) {
+      return new Date(formationYear + 1, month, day).toISOString().split("T")[0];
     }
     let year = currentYear;
     const candidate = new Date(year, month, day);
@@ -1093,14 +1247,19 @@ export function calculateFederalTaxDue(formationDate: string, category: string, 
   const deadlineMonth = isPartnership ? 2 : 3;
   const deadlineDay = 15;
 
+  const fmt = (y: number) => `${y}-${String(deadlineMonth + 1).padStart(2, "0")}-${String(deadlineDay).padStart(2, "0")}`;
+
+  if (formationYear > currentYear) {
+    return fmt(formationYear + 1);
+  }
   if (formationYear === currentYear) {
-    return `${currentYear + 1}-${String(deadlineMonth + 1).padStart(2, "0")}-${String(deadlineDay).padStart(2, "0")}`;
+    return fmt(currentYear + 1);
   }
   const deadline = new Date(currentYear, deadlineMonth, deadlineDay);
   if (now <= deadline) {
-    return `${currentYear}-${String(deadlineMonth + 1).padStart(2, "0")}-${String(deadlineDay).padStart(2, "0")}`;
+    return fmt(currentYear);
   }
-  return `${currentYear + 1}-${String(deadlineMonth + 1).padStart(2, "0")}-${String(deadlineDay).padStart(2, "0")}`;
+  return fmt(currentYear + 1);
 }
 
 export const storage = new SupabaseStorage();

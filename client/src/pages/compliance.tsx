@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
@@ -14,7 +14,8 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Link } from "wouter";
 import {
   Search, Shield, FileText, Download, Trash2, Upload, Mail, MessageSquare, Send,
-  ChevronDown, ChevronUp, Calendar, AlertTriangle, Clock, ExternalLink, RefreshCw
+  ChevronDown, ChevronUp, Calendar, AlertTriangle, Clock, ExternalLink, RefreshCw,
+  CheckCircle2, Undo2
 } from "lucide-react";
 import type { ComplianceRecord, SmtpAccount, ComplianceDocument, Reminder } from "@shared/schema";
 
@@ -42,13 +43,23 @@ export default function Compliance() {
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [sendDialogOpen, setSendDialogOpen] = useState(false);
   const [sendingRecord, setSendingRecord] = useState<ComplianceRecord | null>(null);
-  const [sendType, setSendType] = useState<"annual_report" | "federal_tax">("annual_report");
+  const [sendType, setSendType] = useState<"annual_report" | "federal_tax" | "both">("annual_report");
   const [sendChannels, setSendChannels] = useState<string[]>(["email"]);
   const [selectedSmtp, setSelectedSmtp] = useState<number>(0);
   const [emailSubject, setEmailSubject] = useState("");
   const [emailMessage, setEmailMessage] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadingFor, setUploadingFor] = useState<number | null>(null);
+
+  const [confirmAdvanceOpen, setConfirmAdvanceOpen] = useState(false);
+  const [advancingRecord, setAdvancingRecord] = useState<ComplianceRecord | null>(null);
+  const [advanceDocFile, setAdvanceDocFile] = useState<File | null>(null);
+  const [undoState, setUndoState] = useState<{ id: number; previousState: any; timer: NodeJS.Timeout } | null>(null);
+
+  const [markSubmittedOpen, setMarkSubmittedOpen] = useState(false);
+  const [markSubmittedRecord, setMarkSubmittedRecord] = useState<ComplianceRecord | null>(null);
+  const [markSubmittedType, setMarkSubmittedType] = useState<"annual_report" | "federal_tax">("annual_report");
+  const [markSubmittedFile, setMarkSubmittedFile] = useState<File | null>(null);
 
   const { data: records = [], isLoading } = useQuery<ComplianceRecord[]>({ queryKey: ["/api/compliance-records"] });
   const { data: smtpAccounts = [] } = useQuery<SmtpAccount[]>({ queryKey: ["/api/smtp-accounts"] });
@@ -76,51 +87,56 @@ export default function Compliance() {
     return (arDays < 0 && r.annual_report_status === "pending") || (ftDays < 0 && r.federal_tax_status === "pending");
   }).length;
 
-  const openSendDialog = (record: ComplianceRecord, type: "annual_report" | "federal_tax") => {
+  const openSendDialog = (record: ComplianceRecord, type: "annual_report" | "federal_tax" | "both") => {
     setSendingRecord(record);
     setSendType(type);
     setSendChannels(["email"]);
     const defaultAccount = smtpAccounts.find(a => a.is_default) || smtpAccounts[0];
     setSelectedSmtp(defaultAccount?.id || 0);
 
-    const typeLabel = type === "annual_report" ? "Annual Report" : "Federal Tax";
-    const dueDate = type === "annual_report" ? record.annual_report_due : record.federal_tax_due;
+    const typeLabel = type === "both" ? "Annual Report & Federal Tax" : type === "annual_report" ? "Annual Report" : "Federal Tax";
+    const dueDate = type === "federal_tax" ? record.federal_tax_due : record.annual_report_due;
     const llcLabel = record.llc_type === "single-member" ? "Single-Member LLC" : record.llc_type === "multi-member" ? "Multi-Member LLC" : "LLC";
 
     setEmailSubject(`${typeLabel} Compliance Reminder - ${record.company_name}`);
-    setEmailMessage(
-      `Dear ${record.customer_name},\n\n` +
-      `This is a reminder regarding the ${typeLabel} filing for your company "${record.company_name}" (${llcLabel}, ${record.state}).\n\n` +
-      `Due Date: ${dueDate}\n` +
-      `Formation Date: ${record.formation_date}\n` +
-      `Service: ${record.service_name}\n\n` +
-      `Please ensure all required documents are filed before the deadline to avoid any penalties.\n\n` +
-      `If you have any questions, please don't hesitate to contact us.\n\n` +
-      `Best regards,\nInfinity Filer`
-    );
+    let body = `Dear ${record.customer_name},\n\nThis is a reminder regarding the ${typeLabel} filing for your company "${record.company_name}" (${llcLabel}, ${record.state}).\n\n`;
+    if (type === "both") {
+      body += `Annual Report Due: ${record.annual_report_due}\nFederal Tax Due: ${record.federal_tax_due}\n`;
+    } else {
+      body += `Due Date: ${dueDate}\n`;
+    }
+    body += `Formation Date: ${record.formation_date}\nService: ${record.service_name}\n\nPlease ensure all required documents are filed before the deadline to avoid any penalties.\n\nIf you have any questions, please don't hesitate to contact us.\n\nBest regards,\nInfinity Filer`;
+    setEmailMessage(body);
     setSendDialogOpen(true);
   };
 
   const sendReminderMutation = useMutation({
     mutationFn: async () => {
       if (!sendingRecord) throw new Error("No record selected");
+      const reminderType = sendType === "both" ? "annual_report" : sendType;
       const res = await apiRequest("POST", `/api/compliance-records/${sendingRecord.id}/send-reminder`, {
         channels: sendChannels,
         smtp_account_id: selectedSmtp,
         subject: emailSubject,
         message: emailMessage,
-        reminder_type: sendType,
+        reminder_type: reminderType,
       });
-      return res.json();
+      const data = await res.json();
+      if (sendType === "both") {
+        await apiRequest("POST", `/api/compliance-records/${sendingRecord.id}/send-reminder`, {
+          channels: sendChannels,
+          smtp_account_id: selectedSmtp,
+          subject: emailSubject.replace("Annual Report & Federal Tax", "Federal Tax"),
+          message: emailMessage,
+          reminder_type: "federal_tax",
+        });
+      }
+      return data;
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["/api/compliance-records"] });
       queryClient.invalidateQueries({ queryKey: ["/api/reminders"] });
-
-      if (data.whatsappUrl) {
-        window.open(data.whatsappUrl, "_blank");
-      }
-
+      if (data.whatsappUrl) window.open(data.whatsappUrl, "_blank");
       const sentVia = sendChannels.join(" & ");
       toast({ title: `Reminder sent via ${sentVia}` });
       setSendDialogOpen(false);
@@ -130,12 +146,56 @@ export default function Compliance() {
 
   const advanceYearMutation = useMutation({
     mutationFn: async (id: number) => {
-      await apiRequest("POST", `/api/compliance-records/${id}/advance-year`);
+      const res = await apiRequest("POST", `/api/compliance-records/${id}/advance-year`);
+      return res.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/compliance-records"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/reminders"] });
+
+      if (undoState?.timer) clearTimeout(undoState.timer);
+      const timer = setTimeout(() => {
+        setUndoState(null);
+      }, 5000);
+      setUndoState({ id: data.id, previousState: data.previousState, timer });
+
+      toast({
+        title: "Advanced to next year",
+        description: "You can undo this action within 5 seconds",
+      });
+      setConfirmAdvanceOpen(false);
+      setAdvanceDocFile(null);
+    },
+    onError: (e) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+  });
+
+  const undoAdvanceMutation = useMutation({
+    mutationFn: async ({ id, previousState }: { id: number; previousState: any }) => {
+      const res = await apiRequest("POST", `/api/compliance-records/${id}/undo-advance`, { previousState });
+      return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/compliance-records"] });
       queryClient.invalidateQueries({ queryKey: ["/api/reminders"] });
-      toast({ title: "Advanced to next year" });
+      if (undoState?.timer) clearTimeout(undoState.timer);
+      setUndoState(null);
+      toast({ title: "Advance undone successfully" });
+    },
+    onError: (e) => toast({ title: "Undo failed", description: e.message, variant: "destructive" }),
+  });
+
+  const markSubmittedMutation = useMutation({
+    mutationFn: async ({ recordId, type }: { recordId: number; type: "annual_report" | "federal_tax" }) => {
+      const data = type === "annual_report" ? { annual_report_status: "submitted" } : { federal_tax_status: "submitted" };
+      const res = await apiRequest("PATCH", `/api/compliance-records/${recordId}`, data);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/compliance-records"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/reminders"] });
+      toast({ title: "Marked as submitted and shifted to next year" });
+      setMarkSubmittedOpen(false);
+      setMarkSubmittedFile(null);
     },
     onError: (e) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
@@ -182,6 +242,42 @@ export default function Compliance() {
     e.target.value = "";
   };
 
+  const handleAdvanceConfirm = async () => {
+    if (!advancingRecord) return;
+    if (advanceDocFile) {
+      const formData = new FormData();
+      formData.append("file", advanceDocFile);
+      formData.append("document_name", `Year Advance - ${advancingRecord.company_name}`);
+      formData.append("document_type", "Year Advance");
+      try {
+        const res = await fetch(`/api/compliance-records/${advancingRecord.id}/documents`, { method: "POST", body: formData });
+        if (res.ok) queryClient.invalidateQueries({ queryKey: [`/api/compliance-records/${advancingRecord.id}/documents`] });
+      } catch {}
+    }
+    advanceYearMutation.mutate(advancingRecord.id);
+  };
+
+  const handleMarkSubmitted = async () => {
+    if (!markSubmittedRecord) return;
+    if (markSubmittedFile) {
+      const formData = new FormData();
+      formData.append("file", markSubmittedFile);
+      formData.append("document_name", `${markSubmittedType === "annual_report" ? "Annual Report" : "Federal Tax"} - ${markSubmittedRecord.company_name}`);
+      formData.append("document_type", markSubmittedType === "annual_report" ? "Annual Report" : "Federal Tax");
+      try {
+        const res = await fetch(`/api/compliance-records/${markSubmittedRecord.id}/documents`, { method: "POST", body: formData });
+        if (res.ok) queryClient.invalidateQueries({ queryKey: [`/api/compliance-records/${markSubmittedRecord.id}/documents`] });
+      } catch {}
+    }
+    markSubmittedMutation.mutate({ recordId: markSubmittedRecord.id, type: markSubmittedType });
+  };
+
+  useEffect(() => {
+    return () => {
+      if (undoState?.timer) clearTimeout(undoState.timer);
+    };
+  }, [undoState]);
+
   return (
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between gap-4 flex-wrap">
@@ -190,6 +286,21 @@ export default function Compliance() {
           <h1 className="text-2xl font-bold">Compliance Records</h1>
         </div>
       </div>
+
+      {undoState && (
+        <div className="bg-amber-50 border border-amber-300 rounded-lg p-3 flex items-center justify-between animate-in slide-in-from-top">
+          <p className="text-sm text-amber-800">Due dates advanced to next year. You can undo this action.</p>
+          <Button
+            size="sm"
+            variant="outline"
+            className="border-amber-400 text-amber-800 hover:bg-amber-100"
+            onClick={() => undoAdvanceMutation.mutate({ id: undoState.id, previousState: undoState.previousState })}
+            disabled={undoAdvanceMutation.isPending}
+          >
+            <Undo2 className="h-3 w-3 mr-1" />{undoAdvanceMutation.isPending ? "Undoing..." : "Undo"}
+          </Button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card>
@@ -236,7 +347,8 @@ export default function Compliance() {
               expanded={expandedId === record.id}
               onToggle={() => setExpandedId(expandedId === record.id ? null : record.id)}
               onSendReminder={openSendDialog}
-              onAdvanceYear={(id) => advanceYearMutation.mutate(id)}
+              onAdvanceYear={(rec) => { setAdvancingRecord(rec); setAdvanceDocFile(null); setConfirmAdvanceOpen(true); }}
+              onMarkSubmitted={(rec, type) => { setMarkSubmittedRecord(rec); setMarkSubmittedType(type); setMarkSubmittedFile(null); setMarkSubmittedOpen(true); }}
               onUploadDoc={(id) => { setUploadingFor(id); fileInputRef.current?.click(); }}
               onDeleteDoc={(docId, complianceId) => deleteDocMutation.mutate({ docId, complianceId })}
               reminders={reminders.filter(r => r.order_id === record.order_id)}
@@ -255,7 +367,7 @@ export default function Compliance() {
       <Dialog open={sendDialogOpen} onOpenChange={setSendDialogOpen}>
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Send {sendType === "annual_report" ? "Annual Report" : "Federal Tax"} Reminder</DialogTitle>
+            <DialogTitle>Send {sendType === "both" ? "Annual Report & Federal Tax" : sendType === "annual_report" ? "Annual Report" : "Federal Tax"} Reminder</DialogTitle>
           </DialogHeader>
           {sendingRecord && (
             <div className="space-y-4">
@@ -263,17 +375,20 @@ export default function Compliance() {
                 <p><span className="font-medium">Company:</span> {sendingRecord.company_name}</p>
                 <p><span className="font-medium">Customer:</span> {sendingRecord.customer_name}</p>
                 <p><span className="font-medium">State:</span> {sendingRecord.state}</p>
-                <p><span className="font-medium">Due Date:</span> {sendType === "annual_report" ? sendingRecord.annual_report_due : sendingRecord.federal_tax_due}</p>
+                {sendType === "both" ? (
+                  <>
+                    <p><span className="font-medium">Annual Report Due:</span> {sendingRecord.annual_report_due}</p>
+                    <p><span className="font-medium">Federal Tax Due:</span> {sendingRecord.federal_tax_due}</p>
+                  </>
+                ) : (
+                  <p><span className="font-medium">Due Date:</span> {sendType === "annual_report" ? sendingRecord.annual_report_due : sendingRecord.federal_tax_due}</p>
+                )}
               </div>
 
               <div>
                 <Label className="text-sm font-medium mb-2 block">Send Via</Label>
                 <div className="flex gap-2">
-                  <Button
-                    variant={sendChannels.includes("email") ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => toggleChannel("email")}
-                  >
+                  <Button variant={sendChannels.includes("email") ? "default" : "outline"} size="sm" onClick={() => toggleChannel("email")}>
                     <Mail className="h-4 w-4 mr-1" />Email
                   </Button>
                   <Button
@@ -284,12 +399,7 @@ export default function Compliance() {
                   >
                     <MessageSquare className="h-4 w-4 mr-1" />WhatsApp
                   </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setSendChannels(["email", "whatsapp"])}
-                    className={sendChannels.length === 2 ? "ring-2 ring-primary" : ""}
-                  >
+                  <Button variant="outline" size="sm" onClick={() => setSendChannels(["email", "whatsapp"])} className={sendChannels.length === 2 ? "ring-2 ring-primary" : ""}>
                     <Send className="h-4 w-4 mr-1" />Both
                   </Button>
                 </div>
@@ -331,6 +441,74 @@ export default function Compliance() {
           )}
         </DialogContent>
       </Dialog>
+
+      <Dialog open={confirmAdvanceOpen} onOpenChange={setConfirmAdvanceOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Advance to Next Year</DialogTitle>
+          </DialogHeader>
+          {advancingRecord && (
+            <div className="space-y-4">
+              <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm space-y-1">
+                <p className="font-medium text-amber-800">Are you sure you want to advance all due dates to next year?</p>
+                <p className="text-amber-700">Company: {advancingRecord.company_name}</p>
+                <p className="text-amber-700">Annual Report: {advancingRecord.annual_report_due} → next year</p>
+                <p className="text-amber-700">Federal Tax: {advancingRecord.federal_tax_due} → next year</p>
+                <p className="text-xs text-amber-600 mt-2">This will reset reminder count to 0. You can undo within 5 seconds after confirming.</p>
+              </div>
+
+              <div className="border rounded-lg p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label className="text-sm font-medium">Upload Compliance Document</Label>
+                  <span className="text-xs text-muted-foreground">(Optional)</span>
+                </div>
+                <p className="text-xs text-muted-foreground">Attach any compliance proof before advancing</p>
+                <Input type="file" className="text-xs" onChange={(e) => setAdvanceDocFile(e.target.files?.[0] || null)} />
+              </div>
+
+              <DialogFooter className="flex gap-2">
+                <Button variant="outline" onClick={() => setConfirmAdvanceOpen(false)}>Cancel</Button>
+                <Button onClick={handleAdvanceConfirm} disabled={advanceYearMutation.isPending}>
+                  <RefreshCw className="h-4 w-4 mr-1" />{advanceYearMutation.isPending ? "Advancing..." : "Confirm Advance"}
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={markSubmittedOpen} onOpenChange={setMarkSubmittedOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Mark {markSubmittedType === "annual_report" ? "Annual Report" : "Federal Tax"} as Submitted</DialogTitle>
+          </DialogHeader>
+          {markSubmittedRecord && (
+            <div className="space-y-4">
+              <div className="bg-muted/50 rounded-lg p-3 text-sm space-y-1">
+                <p><span className="font-medium">Company:</span> {markSubmittedRecord.company_name}</p>
+                <p><span className="font-medium">Due Date:</span> {markSubmittedType === "annual_report" ? markSubmittedRecord.annual_report_due : markSubmittedRecord.federal_tax_due}</p>
+                <p className="text-xs text-muted-foreground mt-2">This will mark as submitted and automatically shift the due date to next year.</p>
+              </div>
+
+              <div className="border rounded-lg p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label className="text-sm font-medium">Upload Compliance Document</Label>
+                  <span className="text-xs text-muted-foreground">(Optional)</span>
+                </div>
+                <p className="text-xs text-muted-foreground">Upload proof of submission if available</p>
+                <Input type="file" className="text-xs" onChange={(e) => setMarkSubmittedFile(e.target.files?.[0] || null)} />
+              </div>
+
+              <DialogFooter className="flex gap-2">
+                <Button variant="outline" onClick={() => setMarkSubmittedOpen(false)}>Cancel</Button>
+                <Button onClick={handleMarkSubmitted} disabled={markSubmittedMutation.isPending}>
+                  <CheckCircle2 className="h-4 w-4 mr-1" />{markSubmittedMutation.isPending ? "Submitting..." : "Mark Submitted"}
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -341,6 +519,7 @@ function ComplianceCard({
   onToggle,
   onSendReminder,
   onAdvanceYear,
+  onMarkSubmitted,
   onUploadDoc,
   onDeleteDoc,
   reminders,
@@ -348,8 +527,9 @@ function ComplianceCard({
   record: ComplianceRecord;
   expanded: boolean;
   onToggle: () => void;
-  onSendReminder: (record: ComplianceRecord, type: "annual_report" | "federal_tax") => void;
-  onAdvanceYear: (id: number) => void;
+  onSendReminder: (record: ComplianceRecord, type: "annual_report" | "federal_tax" | "both") => void;
+  onAdvanceYear: (record: ComplianceRecord) => void;
+  onMarkSubmitted: (record: ComplianceRecord, type: "annual_report" | "federal_tax") => void;
   onUploadDoc: (id: number) => void;
   onDeleteDoc: (docId: number, complianceId: number) => void;
   reminders: Reminder[];
@@ -433,13 +613,12 @@ function ComplianceCard({
                     </div>
                     <p className="text-xs text-muted-foreground mb-2">Due: {record.annual_report_due || "N/A"}</p>
                     {record.annual_report_due && record.annual_report_status === "pending" && (
-                      <div className="flex gap-1">
+                      <div className="flex gap-1 flex-wrap">
                         <Button size="sm" variant="outline" className="text-xs h-7" onClick={() => onSendReminder(record, "annual_report")}>
                           <Mail className="h-3 w-3 mr-1" />Email
                         </Button>
                         <Button
-                          size="sm"
-                          variant="outline"
+                          size="sm" variant="outline"
                           className="text-xs h-7 text-green-700 border-green-300 hover:bg-green-50"
                           onClick={() => {
                             const msg = encodeURIComponent(`Annual Report Reminder for ${record.company_name} - Due: ${record.annual_report_due}`);
@@ -447,6 +626,13 @@ function ComplianceCard({
                           }}
                         >
                           <MessageSquare className="h-3 w-3 mr-1" />WhatsApp
+                        </Button>
+                        <Button
+                          size="sm" variant="outline"
+                          className="text-xs h-7 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                          onClick={() => onMarkSubmitted(record, "annual_report")}
+                        >
+                          <CheckCircle2 className="h-3 w-3 mr-1" />Mark Submitted
                         </Button>
                       </div>
                     )}
@@ -461,13 +647,12 @@ function ComplianceCard({
                     </div>
                     <p className="text-xs text-muted-foreground mb-2">Due: {record.federal_tax_due || "N/A"} ({record.llc_type === "multi-member" ? "March 15" : "April 15"} deadline)</p>
                     {record.federal_tax_due && record.federal_tax_status === "pending" && (
-                      <div className="flex gap-1">
+                      <div className="flex gap-1 flex-wrap">
                         <Button size="sm" variant="outline" className="text-xs h-7" onClick={() => onSendReminder(record, "federal_tax")}>
                           <Mail className="h-3 w-3 mr-1" />Email
                         </Button>
                         <Button
-                          size="sm"
-                          variant="outline"
+                          size="sm" variant="outline"
                           className="text-xs h-7 text-green-700 border-green-300 hover:bg-green-50"
                           onClick={() => {
                             const msg = encodeURIComponent(`Federal Tax Reminder for ${record.company_name} - Due: ${record.federal_tax_due}`);
@@ -476,19 +661,36 @@ function ComplianceCard({
                         >
                           <MessageSquare className="h-3 w-3 mr-1" />WhatsApp
                         </Button>
+                        <Button
+                          size="sm" variant="outline"
+                          className="text-xs h-7 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                          onClick={() => onMarkSubmitted(record, "federal_tax")}
+                        >
+                          <CheckCircle2 className="h-3 w-3 mr-1" />Mark Submitted
+                        </Button>
                       </div>
                     )}
                   </div>
                 </div>
 
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="w-full"
-                  onClick={() => onAdvanceYear(record.id)}
-                >
-                  <RefreshCw className="h-4 w-4 mr-1" />Advance to Next Year
-                </Button>
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1 text-xs"
+                    onClick={() => onSendReminder(record, "both")}
+                  >
+                    <Send className="h-3 w-3 mr-1" />Send Both Reminders
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1 text-xs"
+                    onClick={() => onAdvanceYear(record)}
+                  >
+                    <RefreshCw className="h-3 w-3 mr-1" />Advance to Next Year
+                  </Button>
+                </div>
               </div>
             </div>
 

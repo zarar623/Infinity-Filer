@@ -1019,6 +1019,11 @@ export function calculateAnnualReportDue(state: string, formationDate: string, a
   const deadlineLower = annualReportDeadline.toLowerCase().trim();
 
   if (deadlineLower === "anniversary month" || deadlineLower === "anniversary date") {
+    const formationYear = fd.getFullYear();
+    if (formationYear === currentYear) {
+      const d = new Date(currentYear + 1, formationMonth, formationDay);
+      return d.toISOString().split("T")[0];
+    }
     let year = currentYear;
     const candidate = new Date(year, formationMonth, formationDay);
     if (candidate <= now) year++;
@@ -1027,6 +1032,11 @@ export function calculateAnnualReportDue(state: string, formationDate: string, a
   }
 
   if (deadlineLower === "end of anniversary month") {
+    const formationYear = fd.getFullYear();
+    if (formationYear === currentYear) {
+      const d = new Date(currentYear + 1, formationMonth + 1, 0);
+      return d.toISOString().split("T")[0];
+    }
     let year = currentYear;
     const endOfMonth = new Date(year, formationMonth + 1, 0);
     if (endOfMonth <= now) {
@@ -1041,6 +1051,10 @@ export function calculateAnnualReportDue(state: string, formationDate: string, a
     const months: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
     const day = parseInt(fixedDateMatch[1]);
     const month = months[fixedDateMatch[2]];
+    const formationYear = fd.getFullYear();
+    if (formationYear === currentYear) {
+      return new Date(currentYear + 1, month, day).toISOString().split("T")[0];
+    }
     let year = currentYear;
     const candidate = new Date(year, month, day);
     if (candidate <= now) year++;
@@ -1052,6 +1066,10 @@ export function calculateAnnualReportDue(state: string, formationDate: string, a
     const months: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
     const month = months[reverseDateMatch[1]];
     const day = reverseDateMatch[2] ? parseInt(reverseDateMatch[2]) : 1;
+    const formationYear = fd.getFullYear();
+    if (formationYear === currentYear) {
+      return new Date(currentYear + 1, month, day).toISOString().split("T")[0];
+    }
     let year = currentYear;
     const candidate = new Date(year, month, day);
     if (candidate <= now) year++;

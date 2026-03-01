@@ -109,8 +109,10 @@ npm run db:push   # Push schema changes to Supabase
   - Also auto-created when viewing order detail page (if formation dates exist but no compliance records yet)
   - `annual_report_due` calculated from `services.annual_report_deadline` + formation date (handles "Anniversary month", "End of anniversary month", fixed dates like "30-Jun", etc.)
   - `federal_tax_due`: Single-member LLC and C-Corp → April 15; Multi-member LLC (Partnership) → March 15
+  - If formed in current year, both annual report and federal tax dates are set to next year
   - Statuses: 'pending' | 'submitted'
-  - When federal tax marked 'submitted', auto-advances to next year's correct deadline and resets to 'pending'
+  - When annual report OR federal tax marked 'submitted', auto-advances to next year's correct deadline and resets to 'pending'
+  - Mark Submitted dialog available on both Order page and Compliance page with optional doc upload
 - **Auto Reminders**: `generateComplianceReminders()` runs on dashboard load AND after compliance record creation
   - Creates 3 reminders per compliance item: 60 days, 30 days, and 14 days before due date
   - Uniqueness keyed by type + order_id + due_date + title (prevents duplicates)
@@ -120,7 +122,10 @@ npm run db:push   # Push schema changes to Supabase
   - Expandable cards showing: linked order, compliance details, due dates with actions
   - Per-record document upload (stored in Dropbox at `/InfinityFiler/Compliance/{CompanyName}/CR-{id}/`)
   - Send Reminder buttons: Email (SMTP) + WhatsApp (wa.me deep link from +923203682461) + Both
-  - "Advance to Next Year" button shifts due dates to next year and resets reminder count
+  - "Advance to Next Year" with confirmation dialog, optional doc upload, and 5-second undo
+  - "Mark Submitted" for individual Annual Report or Federal Tax with optional doc upload
+  - "Send Both Reminders" button for sending annual report + federal tax reminders together
+  - Individual reminder sending per Annual Report or Federal Tax (Email, WhatsApp, or Both)
 - **Compliance Documents**: `compliance_documents` table with compliance_id, file_name, document_name, dropbox_path, document_type
 - **Send Reminder API**: `POST /api/compliance-records/:id/send-reminder` — sends email via SMTP, returns WhatsApp deep link, logs reminder
 - **Advance Year API**: `POST /api/compliance-records/:id/advance-year` — advances annual_report_due and federal_tax_due to next year
@@ -136,7 +141,8 @@ npm run db:push   # Push schema changes to Supabase
   - `DELETE /api/compliance-documents/:id` — delete compliance document
   - `GET /api/compliance-documents/:id/download` — download compliance document
   - `POST /api/compliance-records/:id/send-reminder` — send reminder via email/whatsapp
-  - `POST /api/compliance-records/:id/advance-year` — advance due dates to next year
+  - `POST /api/compliance-records/:id/advance-year` — advance due dates to next year (returns previousState for undo)
+  - `POST /api/compliance-records/:id/undo-advance` — undo advance (restore previous dates)
 
 ## Deployment
 

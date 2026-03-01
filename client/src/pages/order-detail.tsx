@@ -93,6 +93,10 @@ export default function OrderDetail() {
   const [logDescription, setLogDescription] = useState("");
   const [logFile, setLogFile] = useState<File | null>(null);
   const logFileRef = useRef<HTMLInputElement>(null);
+  const [markSubmittedDialogOpen, setMarkSubmittedDialogOpen] = useState(false);
+  const [markSubmittedRecord, setMarkSubmittedRecord] = useState<ComplianceRecord | null>(null);
+  const [markSubmittedType, setMarkSubmittedType] = useState<"annual_report" | "federal_tax">("federal_tax");
+  const [markSubmittedFile, setMarkSubmittedFile] = useState<File | null>(null);
 
   const { data: order, isLoading } = useQuery<Order>({ queryKey: [`/api/orders/${id}`], enabled: !!id });
   const { data: notes = [] } = useQuery<OrderNote[]>({ queryKey: [`/api/orders/${id}/notes`], enabled: !!id });
@@ -260,7 +264,9 @@ export default function OrderDetail() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/orders/${id}/compliance`] });
-      toast({ title: "Compliance record updated" });
+      queryClient.invalidateQueries({ queryKey: ["/api/compliance-records"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/reminders"] });
+      toast({ title: "Marked as submitted — due date shifted to next year" });
     },
     onError: (e) => toast({ title: "Error", description: (e as Error).message, variant: "destructive" }),
   });
@@ -906,9 +912,16 @@ export default function OrderDetail() {
           {complianceRecords.length > 0 && (
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <AlertCircle className="h-4 w-4" />
-                  Compliance
+                <CardTitle className="text-base flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="h-4 w-4" />
+                    Compliance
+                  </div>
+                  <Link href="/compliance">
+                    <Button variant="outline" size="sm" className="h-6 px-2 text-[10px]">
+                      <ShieldCheck className="h-3 w-3 mr-1" />View All
+                    </Button>
+                  </Link>
                 </CardTitle>
               </CardHeader>
               <CardContent className="pt-0 space-y-3">
@@ -916,6 +929,7 @@ export default function OrderDetail() {
                   <div key={cr.id} className="rounded-lg border p-3 space-y-2">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-2 min-w-0">
+                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0 font-mono">CR-{cr.id}</Badge>
                         <span className="text-sm font-medium truncate">{cr.service_name}</span>
                         {cr.llc_type && (
                           <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0 border-purple-300 text-purple-700 bg-purple-50 dark:border-purple-700 dark:text-purple-400 dark:bg-purple-950/20">
@@ -933,12 +947,29 @@ export default function OrderDetail() {
                         <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">Annual Report</p>
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs">{cr.annual_report_due || "Not set"}</span>
-                          <Badge
-                            variant={cr.annual_report_status === "submitted" ? "default" : "secondary"}
-                            className={`text-[10px] ${cr.annual_report_status === "submitted" ? "bg-emerald-100 text-emerald-800 border-emerald-200" : cr.annual_report_status === "overdue" ? "bg-red-100 text-red-800 border-red-200" : ""}`}
-                          >
-                            {cr.annual_report_status}
-                          </Badge>
+                          <div className="flex items-center gap-1">
+                            <Badge
+                              variant={cr.annual_report_status === "submitted" ? "default" : "secondary"}
+                              className={`text-[10px] ${cr.annual_report_status === "submitted" ? "bg-emerald-100 text-emerald-800 border-emerald-200" : cr.annual_report_status === "overdue" ? "bg-red-100 text-red-800 border-red-200" : ""}`}
+                            >
+                              {cr.annual_report_status}
+                            </Badge>
+                            {cr.annual_report_status === "pending" && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-5 px-1.5 text-[10px] border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                                onClick={() => {
+                                  setMarkSubmittedRecord(cr);
+                                  setMarkSubmittedType("annual_report");
+                                  setMarkSubmittedDialogOpen(true);
+                                }}
+                                disabled={updateComplianceMutation.isPending}
+                              >
+                                <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" />Mark Submitted
+                              </Button>
+                            )}
+                          </div>
                         </div>
                       </div>
                       <div className="p-2 rounded-md bg-accent/30 border">
@@ -957,7 +988,11 @@ export default function OrderDetail() {
                                 variant="outline"
                                 size="sm"
                                 className="h-5 px-1.5 text-[10px] border-emerald-300 text-emerald-700 hover:bg-emerald-50"
-                                onClick={() => updateComplianceMutation.mutate({ recordId: cr.id, data: { federal_tax_status: "submitted" } })}
+                                onClick={() => {
+                                  setMarkSubmittedRecord(cr);
+                                  setMarkSubmittedType("federal_tax");
+                                  setMarkSubmittedDialogOpen(true);
+                                }}
                                 disabled={updateComplianceMutation.isPending}
                               >
                                 <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" />Mark Submitted
@@ -972,6 +1007,66 @@ export default function OrderDetail() {
               </CardContent>
             </Card>
           )}
+
+          <Dialog open={markSubmittedDialogOpen} onOpenChange={setMarkSubmittedDialogOpen}>
+            <DialogContent className="max-w-md">
+              <DialogHeader>
+                <DialogTitle>
+                  Mark {markSubmittedType === "annual_report" ? "Annual Report" : "Federal Tax"} as Submitted
+                </DialogTitle>
+              </DialogHeader>
+              {markSubmittedRecord && (
+                <div className="space-y-4">
+                  <div className="bg-muted/50 rounded-lg p-3 text-sm space-y-1">
+                    <p><span className="font-medium">Company:</span> {markSubmittedRecord.company_name}</p>
+                    <p><span className="font-medium">Due Date:</span> {markSubmittedType === "annual_report" ? markSubmittedRecord.annual_report_due : markSubmittedRecord.federal_tax_due}</p>
+                    <p className="text-xs text-muted-foreground mt-2">This will mark the {markSubmittedType === "annual_report" ? "annual report" : "federal tax"} as submitted and shift the due date to next year.</p>
+                  </div>
+
+                  <div className="border rounded-lg p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-sm font-medium">Upload Compliance Document</Label>
+                      <span className="text-xs text-muted-foreground">(Optional)</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">Upload proof of submission if available</p>
+                    <Input
+                      type="file"
+                      className="text-xs"
+                      onChange={(e) => setMarkSubmittedFile(e.target.files?.[0] || null)}
+                    />
+                  </div>
+
+                  <DialogFooter className="flex gap-2">
+                    <Button variant="outline" onClick={() => setMarkSubmittedDialogOpen(false)}>Cancel</Button>
+                    <Button
+                      onClick={async () => {
+                        if (!markSubmittedRecord) return;
+                        if (markSubmittedFile) {
+                          const formData = new FormData();
+                          formData.append("file", markSubmittedFile);
+                          formData.append("document_name", `${markSubmittedType === "annual_report" ? "Annual Report" : "Federal Tax"} - ${markSubmittedRecord.company_name}`);
+                          formData.append("document_type", markSubmittedType === "annual_report" ? "Annual Report" : "Federal Tax");
+                          try {
+                            await fetch(`/api/compliance-records/${markSubmittedRecord.id}/documents`, { method: "POST", body: formData });
+                          } catch {}
+                        }
+                        const data = markSubmittedType === "annual_report"
+                          ? { annual_report_status: "submitted" }
+                          : { federal_tax_status: "submitted" };
+                        updateComplianceMutation.mutate({ recordId: markSubmittedRecord.id, data });
+                        setMarkSubmittedDialogOpen(false);
+                        setMarkSubmittedFile(null);
+                      }}
+                      disabled={updateComplianceMutation.isPending}
+                    >
+                      <CheckCircle2 className="h-4 w-4 mr-1" />
+                      {updateComplianceMutation.isPending ? "Submitting..." : "Mark Submitted"}
+                    </Button>
+                  </DialogFooter>
+                </div>
+              )}
+            </DialogContent>
+          </Dialog>
 
           {invoice && (() => {
             const amountPaid = Number(invoice.amount_paid || 0);

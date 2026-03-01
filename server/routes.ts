@@ -803,20 +803,28 @@ export async function registerRoutes(
   app.patch("/api/compliance-records/:id", async (req, res) => {
     try {
       const id = Number(req.params.id);
+      const existing = await storage.getComplianceRecords();
+      const record = existing.find(r => r.id === id);
 
-      if (req.body.federal_tax_status === "submitted") {
-        const existing = await storage.getComplianceRecords();
-        const record = existing.find(r => r.id === id);
-        if (record && record.formation_date) {
-          const currentDue = record.federal_tax_due ? new Date(record.federal_tax_due) : new Date();
-          const nextYear = currentDue.getFullYear() + 1;
-          const isPartnership = record.llc_type === "multi-member";
-          const month = isPartnership ? "03" : "04";
-          const nextFederalTaxDue = `${nextYear}-${month}-15`;
-          req.body.federal_tax_due = nextFederalTaxDue;
-          req.body.federal_tax_status = "pending";
-          req.body.reminder_count = 0;
-        }
+      if (req.body.federal_tax_status === "submitted" && record && record.formation_date) {
+        const currentDue = record.federal_tax_due ? new Date(record.federal_tax_due) : new Date();
+        const nextYear = currentDue.getFullYear() + 1;
+        const isPartnership = record.llc_type === "multi-member";
+        const month = isPartnership ? "03" : "04";
+        req.body.federal_tax_due = `${nextYear}-${month}-15`;
+        req.body.federal_tax_status = "pending";
+        req.body.reminder_count = 0;
+      }
+
+      if (req.body.annual_report_status === "submitted" && record && record.annual_report_due) {
+        const currentDue = new Date(record.annual_report_due);
+        const nextYear = currentDue.getFullYear() + 1;
+        const newDue = new Date(nextYear, currentDue.getMonth(), 1);
+        const targetDay = Math.min(currentDue.getDate(), new Date(nextYear, currentDue.getMonth() + 1, 0).getDate());
+        newDue.setDate(targetDay);
+        req.body.annual_report_due = newDue.toISOString().split("T")[0];
+        req.body.annual_report_status = "pending";
+        req.body.reminder_count = 0;
       }
 
       const data = await storage.updateComplianceRecord(id, req.body);
@@ -999,6 +1007,14 @@ export async function registerRoutes(
       const record = await storage.getComplianceRecord(complianceId);
       if (!record) return res.status(404).json({ message: "Compliance record not found" });
 
+      const previousState = {
+        annual_report_due: record.annual_report_due,
+        annual_report_status: record.annual_report_status,
+        federal_tax_due: record.federal_tax_due,
+        federal_tax_status: record.federal_tax_status,
+        reminder_count: record.reminder_count,
+      };
+
       const updates: Partial<ComplianceRecord> = {};
 
       if (record.annual_report_due) {
@@ -1021,6 +1037,28 @@ export async function registerRoutes(
       }
 
       updates.reminder_count = 0;
+
+      const updated = await storage.updateComplianceRecord(complianceId, updates);
+      res.json({ ...updated, previousState });
+    } catch (e) { res.status(400).json({ message: (e as Error).message }); }
+  });
+
+  app.post("/api/compliance-records/:id/undo-advance", async (req, res) => {
+    try {
+      const complianceId = Number(req.params.id);
+      const record = await storage.getComplianceRecord(complianceId);
+      if (!record) return res.status(404).json({ message: "Compliance record not found" });
+
+      const { previousState } = req.body;
+      if (!previousState) return res.status(400).json({ message: "Previous state required" });
+
+      const updates: Partial<ComplianceRecord> = {
+        annual_report_due: previousState.annual_report_due,
+        annual_report_status: previousState.annual_report_status,
+        federal_tax_due: previousState.federal_tax_due,
+        federal_tax_status: previousState.federal_tax_status,
+        reminder_count: previousState.reminder_count,
+      };
 
       const updated = await storage.updateComplianceRecord(complianceId, updates);
       res.json(updated);

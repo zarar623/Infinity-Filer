@@ -427,7 +427,13 @@ export default function InvoiceDetail() {
           <Badge variant={invoice.status === "paid" ? "default" : invoice.status === "partial-paid" ? "default" : "secondary"} className={invoice.status === "partial-paid" ? "bg-blue-100 text-blue-800 border-blue-200" : invoice.status === "archived" ? "bg-slate-200 text-slate-600 border-slate-300" : ""}>{invoice.status}</Badge>
         </div>
         <div className="flex items-center gap-2">
-          <Select value={invoice.status} onValueChange={(val) => updateMutation.mutate(val)}>
+          <Select value={invoice.status} onValueChange={(val) => {
+            if (val === "partial-paid") {
+              setPaymentOpen(true);
+              return;
+            }
+            updateMutation.mutate(val);
+          }}>
             <SelectTrigger className="w-[160px]" data-testid="select-update-status"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="pending">Pending</SelectItem>

@@ -487,6 +487,55 @@ export default function OrderDetail() {
         </Card>
 
         <div className="lg:col-span-2 space-y-6">
+          {customerDocs.length > 0 && (
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <CardTitle className="text-lg flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4" />Customer Verification Documents ({customerDocs.length})
+                  </CardTitle>
+                  <Link href={`/customers/${order.customer_id}`}>
+                    <Button variant="outline" size="sm" className="text-xs h-7">
+                      <Pencil className="h-3 w-3 mr-1" />Manage
+                    </Button>
+                  </Link>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-2">
+                  {customerDocs.map(doc => (
+                    <div key={doc.id} className="flex items-center justify-between p-3 rounded-lg border bg-accent/20">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <FileText className="h-4 w-4 text-muted-foreground shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium truncate">{doc.document_name || doc.file_name}</p>
+                          <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                            <span className="text-xs text-muted-foreground">{new Date(doc.uploaded_at).toLocaleDateString()}</span>
+                            {doc.dropbox_path && (
+                              <Badge variant="outline" className="text-[10px] h-4 gap-0.5"><Cloud className="h-2.5 w-2.5" />Dropbox</Badge>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {doc.dropbox_path && (
+                          <>
+                            <Button variant="ghost" size="icon" className="h-8 w-8" title="Preview" onClick={() => window.open(`/api/customers/${order.customer_id}/documents/${doc.id}/preview`, "_blank")}>
+                              <Eye className="h-4 w-4" />
+                            </Button>
+                            <Button variant="ghost" size="icon" className="h-8 w-8" title="Download" onClick={() => window.open(`/api/customers/${order.customer_id}/documents/${doc.id}/download`, "_blank")}>
+                              <Download className="h-4 w-4" />
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           {serviceGroups.length > 0 && (
             <Card>
               <CardHeader className="pb-3">
@@ -737,55 +786,6 @@ export default function OrderDetail() {
             </Card>
             );
           })()}
-
-          {customerDocs.length > 0 && (
-            <Card>
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    <ShieldCheck className="h-4 w-4" />Customer Verification Documents ({customerDocs.length})
-                  </CardTitle>
-                  <Link href={`/customers/${order.customer_id}`}>
-                    <Button variant="outline" size="sm" className="text-xs h-7">
-                      <Pencil className="h-3 w-3 mr-1" />Manage
-                    </Button>
-                  </Link>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-2">
-                  {customerDocs.map(doc => (
-                    <div key={doc.id} className="flex items-center justify-between p-3 rounded-lg border bg-accent/20">
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <FileText className="h-4 w-4 text-muted-foreground shrink-0" />
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium truncate">{doc.document_name || doc.file_name}</p>
-                          <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                            <span className="text-xs text-muted-foreground">{new Date(doc.uploaded_at).toLocaleDateString()}</span>
-                            {doc.dropbox_path && (
-                              <Badge variant="outline" className="text-[10px] h-4 gap-0.5"><Cloud className="h-2.5 w-2.5" />Dropbox</Badge>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        {doc.dropbox_path && (
-                          <>
-                            <Button variant="ghost" size="icon" className="h-8 w-8" title="Preview" onClick={() => window.open(`/api/customers/${order.customer_id}/documents/${doc.id}/preview`, "_blank")}>
-                              <Eye className="h-4 w-4" />
-                            </Button>
-                            <Button variant="ghost" size="icon" className="h-8 w-8" title="Download" onClick={() => window.open(`/api/customers/${order.customer_id}/documents/${doc.id}/download`, "_blank")}>
-                              <Download className="h-4 w-4" />
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          )}
 
           <Card>
             <CardHeader>

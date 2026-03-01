@@ -26,18 +26,22 @@ export async function registerRoutes(
     console.log("Database init note:", (e as Error).message);
   }
 
-  app.get("/api/dashboard", async (_req, res) => {
+  app.get("/api/dashboard", async (req, res) => {
     try {
       await storage.markOverdueInvoices();
-      const stats = await storage.getDashboardStats();
+      const startDate = req.query.startDate as string | undefined;
+      const endDate = req.query.endDate as string | undefined;
+      const stats = await storage.getDashboardStats(startDate, endDate);
       res.json(stats);
     } catch (e) { res.status(500).json({ message: (e as Error).message }); }
   });
 
-  app.get("/api/refresh-database", async (_req, res) => {
+  app.get("/api/refresh-database", async (req, res) => {
     try {
       const overdueCount = await storage.markOverdueInvoices();
-      const stats = await storage.getDashboardStats();
+      const startDate = req.query.startDate as string | undefined;
+      const endDate = req.query.endDate as string | undefined;
+      const stats = await storage.getDashboardStats(startDate, endDate);
       res.json({ overdueCount, stats });
     } catch (e) { res.status(500).json({ message: (e as Error).message }); }
   });

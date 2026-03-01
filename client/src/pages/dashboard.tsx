@@ -4,9 +4,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
-import { Users, ShoppingCart, FileText, DollarSign, Bell, Clock, ArrowRight, CheckCircle2, RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { Users, ShoppingCart, FileText, DollarSign, Clock, ArrowRight, CheckCircle2, RefreshCw, Calendar, TrendingUp, AlertTriangle } from "lucide-react";
+import { useState, useMemo } from "react";
 
 function StatusBadge({ status, type }: { status: string; type: "order" | "invoice" }) {
   if (type === "order") {
@@ -18,28 +19,94 @@ function StatusBadge({ status, type }: { status: string; type: "order" | "invoic
     };
     return <Badge variant={variants[status] || "secondary"}>{status}</Badge>;
   }
-  const variants: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
-    paid: "default",
-    pending: "secondary",
-    overdue: "destructive",
-    cancelled: "outline",
+  const colors: Record<string, string> = {
+    paid: "bg-green-100 text-green-800 border-green-200",
+    pending: "bg-yellow-100 text-yellow-800 border-yellow-200",
+    "partial-paid": "bg-blue-100 text-blue-800 border-blue-200",
+    overdue: "bg-red-100 text-red-800 border-red-200",
+    cancelled: "bg-gray-100 text-gray-800 border-gray-200",
+    archived: "bg-slate-200 text-slate-600 border-slate-300",
   };
-  return <Badge variant={variants[status] || "secondary"}>{status}</Badge>;
+  return <span className={`inline-flex items-center px-2 py-0.5 text-xs font-medium rounded-full border ${colors[status] || "bg-gray-100 text-gray-800"}`}>{status}</span>;
+}
+
+function getDateRange(preset: string): { startDate: string; endDate: string } {
+  const now = new Date();
+  const end = now.toISOString().split("T")[0];
+  let start: Date;
+
+  switch (preset) {
+    case "7d":
+      start = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      break;
+    case "30d":
+      start = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+      break;
+    case "90d":
+      start = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+      break;
+    case "6m":
+      start = new Date(now);
+      start.setMonth(start.getMonth() - 6);
+      break;
+    case "1y":
+      start = new Date(now);
+      start.setFullYear(start.getFullYear() - 1);
+      break;
+    case "thisMonth":
+      start = new Date(now.getFullYear(), now.getMonth(), 1);
+      break;
+    case "lastMonth": {
+      const lastM = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const lastMEnd = new Date(now.getFullYear(), now.getMonth(), 0);
+      return { startDate: lastM.toISOString().split("T")[0], endDate: lastMEnd.toISOString().split("T")[0] };
+    }
+    case "all":
+      return { startDate: "", endDate: "" };
+    default:
+      start = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  }
+  return { startDate: start.toISOString().split("T")[0], endDate: end };
+}
+
+function buildQS(sd: string, ed: string) {
+  const params = new URLSearchParams();
+  if (sd) params.set("startDate", sd);
+  if (ed) params.set("endDate", ed);
+  const qs = params.toString();
+  return qs ? `?${qs}` : "";
 }
 
 export default function Dashboard() {
-  const { data: stats, isLoading } = useQuery<any>({ queryKey: ["/api/dashboard"] });
+  const [rangePreset, setRangePreset] = useState("30d");
+  const [customStart, setCustomStart] = useState("");
+  const [customEnd, setCustomEnd] = useState("");
+
+  const { startDate, endDate } = useMemo(() => {
+    if (rangePreset === "custom") {
+      return { startDate: customStart, endDate: customEnd };
+    }
+    return getDateRange(rangePreset);
+  }, [rangePreset, customStart, customEnd]);
+
+  const dashboardUrl = `/api/dashboard${buildQS(startDate, endDate)}`;
+
+  const { data: stats, isLoading, isError, error } = useQuery<any>({
+    queryKey: [dashboardUrl],
+  });
+
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [refreshing, setRefreshing] = useState(false);
 
   const handleRefresh = async () => {
     setRefreshing(true);
+    const qs = buildQS(startDate, endDate);
     try {
-      const res = await fetch("/api/refresh-database");
+      const res = await fetch(`/api/refresh-database${qs}`);
       if (!res.ok) throw new Error("Refresh failed");
       const data = await res.json();
-      queryClient.setQueryData(["/api/dashboard"], data.stats);
+      queryClient.setQueryData([dashboardUrl], data.stats);
       queryClient.invalidateQueries({ queryKey: ["/api/invoices"] });
       toast({
         title: "Database Refreshed",
@@ -53,6 +120,23 @@ export default function Dashboard() {
       setRefreshing(false);
     }
   };
+
+  const rangeLabel = useMemo(() => {
+    if (!startDate && !endDate) return "All Time";
+    const fmt = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+    if (startDate && endDate) return `${fmt(startDate)} - ${fmt(endDate)}`;
+    if (startDate) return `From ${fmt(startDate)}`;
+    return `Until ${fmt(endDate)}`;
+  }, [startDate, endDate]);
+
+  if (isError) {
+    return (
+      <div className="p-6 space-y-6">
+        <h1 className="text-2xl font-bold">Dashboard</h1>
+        <Card><CardContent className="p-6 text-red-500">Error loading dashboard: {(error as Error)?.message}</CardContent></Card>
+      </div>
+    );
+  }
 
   if (isLoading) {
     return (
@@ -72,8 +156,11 @@ export default function Dashboard() {
     { title: "Total Orders", value: stats?.totalOrders || 0, icon: ShoppingCart, color: "text-green-500", href: "/orders" },
     { title: "Pending Orders", value: stats?.pendingOrders || 0, icon: Clock, color: "text-orange-500", href: "/orders" },
     { title: "Completed Orders", value: stats?.completedOrders || 0, icon: CheckCircle2, color: "text-emerald-500", href: "/orders" },
-    { title: "Pending Invoices", value: stats?.pendingInvoices || 0, icon: FileText, color: "text-purple-500", href: "/invoices" },
     { title: "Total Revenue", value: `$${(stats?.totalRevenue || 0).toLocaleString()}`, icon: DollarSign, color: "text-emerald-600", href: "/invoices" },
+    { title: "Total Collected", value: `$${(stats?.totalCollected || 0).toLocaleString()}`, icon: TrendingUp, color: "text-teal-500", href: "/invoices" },
+    { title: "Pending Invoices", value: stats?.pendingInvoices || 0, icon: FileText, color: "text-purple-500", href: "/invoices" },
+    { title: "Paid Invoices", value: stats?.paidInvoices || 0, icon: CheckCircle2, color: "text-green-600", href: "/invoices" },
+    { title: "Overdue Invoices", value: stats?.overdueInvoices || 0, icon: AlertTriangle, color: "text-red-500", href: "/invoices" },
   ];
 
   return (
@@ -85,9 +172,54 @@ export default function Dashboard() {
             <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
             {refreshing ? "Refreshing..." : "Refresh Database"}
           </Button>
-          <Badge variant="secondary" data-testid="badge-welcome">Welcome to Infinity Filer</Badge>
         </div>
       </div>
+
+      <Card>
+        <CardContent className="pt-4 pb-4">
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="flex items-center gap-2">
+              <Calendar className="h-4 w-4 text-muted-foreground" />
+              <span className="text-sm font-medium text-muted-foreground">Date Range:</span>
+            </div>
+            <select
+              value={rangePreset}
+              onChange={(e) => setRangePreset(e.target.value)}
+              className="h-9 px-3 rounded-md border border-input bg-background text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+            >
+              <option value="7d">Last 7 Days</option>
+              <option value="30d">Last 30 Days</option>
+              <option value="90d">Last 90 Days</option>
+              <option value="6m">Last 6 Months</option>
+              <option value="1y">Last 1 Year</option>
+              <option value="thisMonth">This Month</option>
+              <option value="lastMonth">Last Month</option>
+              <option value="all">All Time</option>
+              <option value="custom">Custom Range</option>
+            </select>
+            {rangePreset === "custom" && (
+              <div className="flex items-center gap-2">
+                <Input
+                  type="date"
+                  value={customStart}
+                  onChange={(e) => setCustomStart(e.target.value)}
+                  className="h-9 w-[150px]"
+                />
+                <span className="text-sm text-muted-foreground">to</span>
+                <Input
+                  type="date"
+                  value={customEnd}
+                  onChange={(e) => setCustomEnd(e.target.value)}
+                  className="h-9 w-[150px]"
+                />
+              </div>
+            )}
+            <Badge variant="outline" className="text-xs">
+              {rangeLabel}
+            </Badge>
+          </div>
+        </CardContent>
+      </Card>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {cards.map((card) => (
@@ -148,7 +280,7 @@ export default function Dashboard() {
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">No recent orders</p>
+              <p className="text-sm text-muted-foreground">No orders in this period</p>
             )}
           </CardContent>
         </Card>
@@ -187,7 +319,7 @@ export default function Dashboard() {
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">No recent invoices</p>
+              <p className="text-sm text-muted-foreground">No invoices in this period</p>
             )}
           </CardContent>
         </Card>

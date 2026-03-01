@@ -490,12 +490,31 @@ export class SupabaseStorage implements IStorage {
     return data;
   }
 
-  async getDashboardStats(): Promise<any> {
+  async getDashboardStats(startDate?: string, endDate?: string): Promise<any> {
+    let customersQuery = supabase.from("customers").select("id", { count: "exact" });
+    let ordersQuery = supabase.from("orders").select("id, order_number, company_name, customer_name, service_type, state, status, referral_name, created_at").order("created_at", { ascending: false });
+    let invoicesQuery = supabase.from("invoices").select("id, invoice_number, company_name, customer_name, total, status, created_at, amount_paid").order("created_at", { ascending: false });
+    let remindersQuery = supabase.from("reminders").select("id, status, due_date", { count: "exact" });
+
+    if (startDate) {
+      customersQuery = customersQuery.gte("created_at", startDate);
+      ordersQuery = ordersQuery.gte("created_at", startDate);
+      invoicesQuery = invoicesQuery.gte("created_at", startDate);
+    }
+    if (endDate) {
+      const endDatePlusOne = new Date(endDate);
+      endDatePlusOne.setDate(endDatePlusOne.getDate() + 1);
+      const endStr = endDatePlusOne.toISOString().split("T")[0];
+      customersQuery = customersQuery.lt("created_at", endStr);
+      ordersQuery = ordersQuery.lt("created_at", endStr);
+      invoicesQuery = invoicesQuery.lt("created_at", endStr);
+    }
+
     const [customers, orders, invoices, reminders] = await Promise.all([
-      supabase.from("customers").select("id", { count: "exact" }),
-      supabase.from("orders").select("id, order_number, company_name, customer_name, service_type, state, status, referral_name, created_at").order("created_at", { ascending: false }),
-      supabase.from("invoices").select("id, invoice_number, company_name, customer_name, total, status, created_at").order("created_at", { ascending: false }),
-      supabase.from("reminders").select("id, status, due_date", { count: "exact" }),
+      customersQuery,
+      ordersQuery,
+      invoicesQuery,
+      remindersQuery,
     ]);
 
     const allOrders = orders.data || [];
@@ -507,6 +526,7 @@ export class SupabaseStorage implements IStorage {
 
     const pendingOrders = allOrders.filter((o: any) => o.status === "pending").length;
     const completedOrders = allOrders.filter((o: any) => o.status === "completed").length;
+    const inProgressOrders = allOrders.filter((o: any) => o.status === "in-progress").length;
 
     const now = new Date();
     const twoMonthsLater = new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000);
@@ -515,15 +535,22 @@ export class SupabaseStorage implements IStorage {
       return r.status === "pending" && due <= twoMonthsLater && due >= now;
     }).length;
 
-    const pendingInvoices = allInvoices.filter((inv: any) => inv.status === "pending").length;
+    const pendingInvoices = allInvoices.filter((inv: any) => inv.status === "pending" || inv.status === "partial-paid").length;
+    const paidInvoices = allInvoices.filter((inv: any) => inv.status === "paid").length;
+    const overdueInvoices = allInvoices.filter((inv: any) => inv.status === "overdue").length;
+    const totalCollected = allInvoices.reduce((sum: number, inv: any) => sum + Number(inv.amount_paid || 0), 0);
 
     return {
       totalCustomers: customers.count || 0,
       totalOrders: allOrders.length,
       pendingOrders,
       completedOrders,
+      inProgressOrders,
       totalRevenue,
+      totalCollected,
       pendingInvoices,
+      paidInvoices,
+      overdueInvoices,
       upcomingReminders,
       recentOrders: allOrders.slice(0, 5),
       recentInvoices: allInvoices.slice(0, 5),

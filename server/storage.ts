@@ -1161,73 +1161,129 @@ export class SupabaseStorage implements IStorage {
 
 export function calculateAnnualReportDue(state: string, formationDate: string, annualReportDeadline: string): string {
   if (!formationDate || !annualReportDeadline) return "";
+  if (annualReportDeadline.toLowerCase().trim() === "n/a") return "";
 
   const fd = new Date(formationDate);
   if (isNaN(fd.getTime())) return "";
 
   const now = new Date();
   const currentYear = now.getFullYear();
+  const formationYear = fd.getFullYear();
   const formationMonth = fd.getMonth();
   const formationDay = fd.getDate();
 
   const deadlineLower = annualReportDeadline.toLowerCase().trim();
 
-  if (deadlineLower === "anniversary month" || deadlineLower === "anniversary date") {
-    const formationYear = fd.getFullYear();
+  const MONTHS: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+
+  function nextUpcoming(month: number, day: number): string {
     if (formationYear >= currentYear) {
-      const d = new Date(formationYear + 1, formationMonth, formationDay);
-      return d.toISOString().split("T")[0];
+      return new Date(formationYear + 1, month, day).toISOString().split("T")[0];
     }
     let year = currentYear;
-    const candidate = new Date(year, formationMonth, formationDay);
-    if (candidate <= now) year++;
-    const d = new Date(year, formationMonth, formationDay);
-    return d.toISOString().split("T")[0];
+    if (new Date(year, month, day) <= now) year++;
+    return new Date(year, month, day).toISOString().split("T")[0];
   }
 
-  if (deadlineLower === "end of anniversary month") {
-    const formationYear = fd.getFullYear();
+  if (deadlineLower === "anniversary month" || deadlineLower === "1st day of anniversary month") {
+    return nextUpcoming(formationMonth, 1);
+  }
+
+  if (deadlineLower === "anniversary date") {
+    return nextUpcoming(formationMonth, formationDay);
+  }
+
+  if (deadlineLower === "end of anniversary month" || deadlineLower === "last day of anniversary month") {
     if (formationYear >= currentYear) {
-      const d = new Date(formationYear + 1, formationMonth + 1, 0);
-      return d.toISOString().split("T")[0];
+      return new Date(formationYear + 1, formationMonth + 1, 0).toISOString().split("T")[0];
     }
     let year = currentYear;
-    const endOfMonth = new Date(year, formationMonth + 1, 0);
-    if (endOfMonth <= now) {
-      year++;
+    if (new Date(year, formationMonth + 1, 0) <= now) year++;
+    return new Date(year, formationMonth + 1, 0).toISOString().split("T")[0];
+  }
+
+  if (deadlineLower === "anniversary quarter" || deadlineLower === "end of anniversary quarter") {
+    const quarterEndMonth = Math.floor(formationMonth / 3) * 3 + 2;
+    if (formationYear >= currentYear) {
+      return new Date(formationYear + 1, quarterEndMonth + 1, 0).toISOString().split("T")[0];
     }
-    const d = new Date(year, formationMonth + 1, 0);
-    return d.toISOString().split("T")[0];
+    let year = currentYear;
+    if (new Date(year, quarterEndMonth + 1, 0) <= now) year++;
+    return new Date(year, quarterEndMonth + 1, 0).toISOString().split("T")[0];
+  }
+
+  if (deadlineLower.includes("within 2.5 months of anniversary")) {
+    const targetMonth = formationMonth + 2;
+    const targetDay = 15;
+    return nextUpcoming(targetMonth, targetDay);
+  }
+
+  if (deadlineLower.includes("within 4 months of fiscal year end")) {
+    return nextUpcoming(3, 15);
+  }
+
+  const nthDayMatch = deadlineLower.match(/(\d+)(?:st|nd|rd|th)\s+day\s+of\s+(\d+)(?:st|nd|rd|th)\s+month/);
+  if (nthDayMatch) {
+    const day = parseInt(nthDayMatch[1]);
+    const monthOffset = parseInt(nthDayMatch[2]) - 1;
+    const targetMonth = formationMonth + monthOffset;
+    return nextUpcoming(targetMonth, day);
+  }
+
+  const betweenMatch = deadlineLower.match(/between\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s+(\d+)\s*[-–]\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s+(\d+)/);
+  if (betweenMatch) {
+    const month = MONTHS[betweenMatch[1]];
+    const day = parseInt(betweenMatch[2]);
+    return nextUpcoming(month, day);
+  }
+
+  const biennialMatch = deadlineLower.match(/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s+(\d+)|^(\d+)[-\s]?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/);
+  if (deadlineLower.includes("biennial") || deadlineLower.includes("bi-annual")) {
+    let month = 0, day = 1;
+    if (biennialMatch) {
+      if (biennialMatch[1]) { month = MONTHS[biennialMatch[1]]; day = parseInt(biennialMatch[2]); }
+      else { day = parseInt(biennialMatch[3]); month = MONTHS[biennialMatch[4]]; }
+    }
+    if (formationYear >= currentYear) {
+      return new Date(formationYear + 2, month, day).toISOString().split("T")[0];
+    }
+    let year = currentYear;
+    if (new Date(year, month, day) <= now) year++;
+    const yearsSinceFormation = year - formationYear;
+    if (yearsSinceFormation % 2 !== 0) year++;
+    return new Date(year, month, day).toISOString().split("T")[0];
+  }
+
+  if (deadlineLower.includes("franchise tax")) {
+    const ftMatch = deadlineLower.match(/(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s+(\d+)|(\d+)[-\s]?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/);
+    if (ftMatch) {
+      let month: number, day: number;
+      if (ftMatch[1]) { month = MONTHS[ftMatch[1]]; day = parseInt(ftMatch[2]); }
+      else { day = parseInt(ftMatch[3]); month = MONTHS[ftMatch[4]]; }
+      return nextUpcoming(month, day);
+    }
+  }
+
+  const byMatch = deadlineLower.match(/^by\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s+(\d+)|^by\s+(\d+)[-\s]?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/);
+  if (byMatch) {
+    let month: number, day: number;
+    if (byMatch[1]) { month = MONTHS[byMatch[1]]; day = parseInt(byMatch[2]); }
+    else { day = parseInt(byMatch[3]); month = MONTHS[byMatch[4]]; }
+    return nextUpcoming(month, day);
   }
 
   const fixedDateMatch = deadlineLower.match(/^(\d{1,2})[-\s]?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/);
   if (fixedDateMatch) {
-    const months: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
     const day = parseInt(fixedDateMatch[1]);
-    const month = months[fixedDateMatch[2]];
-    const formationYear = fd.getFullYear();
-    if (formationYear >= currentYear) {
-      return new Date(formationYear + 1, month, day).toISOString().split("T")[0];
-    }
-    let year = currentYear;
-    const candidate = new Date(year, month, day);
-    if (candidate <= now) year++;
-    return new Date(year, month, day).toISOString().split("T")[0];
+    const month = MONTHS[fixedDateMatch[2]];
+    return nextUpcoming(month, day);
   }
 
   const reverseDateMatch = deadlineLower.match(/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[-\s]?(\d{1,2})?/);
   if (reverseDateMatch) {
-    const months: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
-    const month = months[reverseDateMatch[1]];
+    const month = MONTHS[reverseDateMatch[1]];
     const day = reverseDateMatch[2] ? parseInt(reverseDateMatch[2]) : 1;
-    const formationYear = fd.getFullYear();
-    if (formationYear >= currentYear) {
-      return new Date(formationYear + 1, month, day).toISOString().split("T")[0];
-    }
-    let year = currentYear;
-    const candidate = new Date(year, month, day);
-    if (candidate <= now) year++;
-    return new Date(year, month, day).toISOString().split("T")[0];
+    return nextUpcoming(month, day);
   }
 
   return "";

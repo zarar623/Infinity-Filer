@@ -107,7 +107,20 @@ npm run db:push   # Push schema changes to Supabase
 - **Compliance Records**: `compliance_records` table tracks annual report and federal tax obligations per order/service
   - Auto-created when formation dates are set on orders via `autoCreateComplianceRecords()`
   - Also auto-created when viewing order detail page (if formation dates exist but no compliance records yet)
-  - `annual_report_due` calculated from `services.annual_report_deadline` + formation date (handles "Anniversary month", "End of anniversary month", fixed dates like "30-Jun", etc.)
+  - `annual_report_due` calculated from `services.annual_report_deadline` + formation date; supports all state-specific formats:
+    - "Anniversary month" → 1st of formation month (Wyoming, California, etc.)
+    - "Anniversary date" → exact formation date (Arizona C-Corp, Connecticut C-Corp, etc.)
+    - "End of anniversary month" / "Last day of anniversary month" → last day of formation month (Nevada, Virginia)
+    - "Anniversary quarter" / "End of anniversary quarter" → last day of formation quarter (Hawaii, Wisconsin)
+    - "Within 2.5 months of anniversary" → 2.5 months after formation month (Vermont)
+    - "Within 4 months of fiscal year end" → April 15 (Tennessee)
+    - "15th day of 4th month" → 15th of (formation_month + 3) (Kansas, NC C-Corp, TN C-Corp)
+    - "May 15 (franchise tax)" → fixed May 15 (Texas)
+    - "Apr 1 (biennial)" → April 1 every 2 years (Iowa, Nebraska)
+    - "By Jan 2" → fixed Jan 2 (Alaska)
+    - "Between Jan 1 - Apr 1" → Jan 1 (Georgia)
+    - Fixed dates: "1-Jun", "30-Jun", "15-Apr", "15-Feb", "1-May", "1-Mar", etc.
+    - "N/A" → no annual report due (Alabama, Idaho, Mississippi, etc.)
   - `federal_tax_due`: Single-member LLC and C-Corp → April 15; Multi-member LLC (Partnership) → March 15
   - If formed in current year, both annual report and federal tax dates are set to next year
   - Statuses: 'pending' | 'submitted'

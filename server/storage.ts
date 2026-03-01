@@ -2,7 +2,7 @@ import { supabase } from "./supabase";
 import type {
   Customer, InsertCustomer, Service, InsertService,
   Invoice, InsertInvoice, InvoiceItem, Order, OrderNote,
-  OrderDocument, Reminder, SmtpAccount, InsertSmtp,
+  OrderDocument, OrderActivityLog, Reminder, SmtpAccount, InsertSmtp,
   EmailLog, CompanySettings, BundlePackage, BundleItem,
   InvoicePayment
 } from "@shared/schema";
@@ -43,6 +43,9 @@ export interface IStorage {
   getOrderDocuments(orderId: number): Promise<OrderDocument[]>;
   createOrderDocument(data: Partial<OrderDocument>): Promise<OrderDocument>;
   deleteOrderDocument(id: number): Promise<void>;
+
+  getOrderActivityLogs(orderId: number): Promise<OrderActivityLog[]>;
+  createOrderActivityLog(data: Partial<OrderActivityLog>): Promise<OrderActivityLog>;
 
   getReminders(): Promise<Reminder[]>;
   createReminder(data: Partial<Reminder>): Promise<Reminder>;
@@ -335,6 +338,26 @@ export class SupabaseStorage implements IStorage {
   async deleteOrderDocument(id: number): Promise<void> {
     const { error } = await supabase.from("order_documents").delete().eq("id", id);
     if (error) throw error;
+  }
+
+  async getOrderActivityLogs(orderId: number): Promise<OrderActivityLog[]> {
+    const { data, error } = await supabase
+      .from("order_activity_logs")
+      .select("*")
+      .eq("order_id", orderId)
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async createOrderActivityLog(input: Partial<OrderActivityLog>): Promise<OrderActivityLog> {
+    const { data, error } = await supabase
+      .from("order_activity_logs")
+      .insert(input)
+      .select()
+      .single();
+    if (error) throw error;
+    return data;
   }
 
   async getReminders(): Promise<Reminder[]> {

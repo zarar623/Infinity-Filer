@@ -161,6 +161,17 @@ export async function runMigrations() {
         uploaded_at TIMESTAMPTZ DEFAULT NOW()
       );
 
+      CREATE TABLE IF NOT EXISTS order_activity_logs (
+        id SERIAL PRIMARY KEY,
+        order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
+        action TEXT NOT NULL,
+        description TEXT DEFAULT '',
+        file_name TEXT DEFAULT '',
+        file_path TEXT DEFAULT '',
+        dropbox_path TEXT DEFAULT '',
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+
       CREATE TABLE IF NOT EXISTS reminders (
         id SERIAL PRIMARY KEY,
         customer_id INTEGER REFERENCES customers(id),

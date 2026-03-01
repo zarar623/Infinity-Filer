@@ -226,6 +226,17 @@ export interface OrderDocument {
   uploaded_at: string;
 }
 
+export interface OrderActivityLog {
+  id: number;
+  order_id: number;
+  action: string;
+  description: string;
+  file_name: string;
+  file_path: string;
+  dropbox_path: string;
+  created_at: string;
+}
+
 export interface Reminder {
   id: number;
   customer_id: number;

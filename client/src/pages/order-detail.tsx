@@ -14,9 +14,10 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import {
   ArrowLeft, Plus, FileText, StickyNote, Calendar, Download, Trash2,
   Upload, CloudOff, Cloud, Eye, Pencil, CheckCircle2, Clock,
-  MessageSquare, Paperclip, ChevronDown, ChevronUp, X
+  MessageSquare, Paperclip, ChevronDown, ChevronUp, X, Activity,
+  FileUp, RefreshCw, ClipboardList, AlertCircle
 } from "lucide-react";
-import type { Order, OrderNote, OrderDocument, Invoice, InvoiceItem, InvoicePayment, Customer, IncludeMeta } from "@shared/schema";
+import type { Order, OrderNote, OrderDocument, OrderActivityLog, Invoice, InvoiceItem, InvoicePayment, Customer, IncludeMeta } from "@shared/schema";
 import CustomerFormFields from "@/components/customer-form-fields";
 
 interface IncludeFile {
@@ -56,6 +57,9 @@ export default function OrderDetail() {
   const includeFileRef = useRef<HTMLInputElement>(null);
   const [uploadingInclude, setUploadingInclude] = useState(false);
   const [expandedServices, setExpandedServices] = useState<Record<string, boolean>>({});
+  const [logDescription, setLogDescription] = useState("");
+  const [logFile, setLogFile] = useState<File | null>(null);
+  const logFileRef = useRef<HTMLInputElement>(null);
 
   const { data: order, isLoading } = useQuery<Order>({ queryKey: [`/api/orders/${id}`], enabled: !!id });
   const { data: notes = [] } = useQuery<OrderNote[]>({ queryKey: [`/api/orders/${id}/notes`], enabled: !!id });
@@ -78,6 +82,10 @@ export default function OrderDetail() {
   const { data: customer } = useQuery<Customer>({
     queryKey: [`/api/customers/${order?.customer_id}`],
     enabled: !!order?.customer_id,
+  });
+  const { data: activityLogs = [] } = useQuery<OrderActivityLog[]>({
+    queryKey: [`/api/orders/${id}/activity-logs`],
+    enabled: !!id,
   });
 
   const includesMeta: Record<string, IncludeMeta> = order?.includes_meta || {};
@@ -102,6 +110,7 @@ export default function OrderDetail() {
       queryClient.invalidateQueries({ queryKey: [`/api/orders/${id}`] });
       queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      queryClient.invalidateQueries({ queryKey: [`/api/orders/${id}/activity-logs`] });
       toast({ title: "Order updated" });
     },
   });
@@ -129,6 +138,7 @@ export default function OrderDetail() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/orders/${id}/notes`] });
+      queryClient.invalidateQueries({ queryKey: [`/api/orders/${id}/activity-logs`] });
       setNoteHeader("");
       setNoteDesc("");
       toast({ title: "Note added" });
@@ -150,6 +160,7 @@ export default function OrderDetail() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/orders/${id}/documents`] });
+      queryClient.invalidateQueries({ queryKey: [`/api/orders/${id}/activity-logs`] });
       setSelectedFile(null);
       setDocName("");
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -164,10 +175,65 @@ export default function OrderDetail() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/orders/${id}/documents`] });
+      queryClient.invalidateQueries({ queryKey: [`/api/orders/${id}/activity-logs`] });
       toast({ title: "Document deleted" });
     },
     onError: (e) => toast({ title: "Delete failed", description: (e as Error).message, variant: "destructive" }),
   });
+
+  const logMutation = useMutation({
+    mutationFn: async () => {
+      if (!logDescription.trim()) throw new Error("Enter a description");
+      const formData = new FormData();
+      formData.append("action", "manual_log");
+      formData.append("description", logDescription.trim());
+      if (logFile) formData.append("file", logFile);
+      const res = await fetch(`/api/orders/${id}/activity-logs`, { method: "POST", body: formData });
+      if (!res.ok) { const err = await res.json(); throw new Error(err.message); }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [`/api/orders/${id}/activity-logs`] });
+      setLogDescription("");
+      setLogFile(null);
+      if (logFileRef.current) logFileRef.current.value = "";
+      toast({ title: "Activity logged" });
+    },
+    onError: (e) => toast({ title: "Error", description: (e as Error).message, variant: "destructive" }),
+  });
+
+  const formatPKT = (dateStr: string): string => {
+    const d = new Date(dateStr);
+    return d.toLocaleString("en-PK", { timeZone: "Asia/Karachi", year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: true }) + " PKT";
+  };
+
+  const getActionIcon = (action: string) => {
+    switch (action) {
+      case "status_change": return <RefreshCw className="h-3.5 w-3.5 text-blue-500" />;
+      case "document_uploaded": return <FileUp className="h-3.5 w-3.5 text-green-500" />;
+      case "document_deleted": return <Trash2 className="h-3.5 w-3.5 text-red-500" />;
+      case "note_added": return <StickyNote className="h-3.5 w-3.5 text-amber-500" />;
+      case "include_status": return <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />;
+      case "include_note": return <MessageSquare className="h-3.5 w-3.5 text-purple-500" />;
+      case "formation_date": return <Calendar className="h-3.5 w-3.5 text-indigo-500" />;
+      case "manual_log": return <ClipboardList className="h-3.5 w-3.5 text-slate-500" />;
+      default: return <Activity className="h-3.5 w-3.5 text-muted-foreground" />;
+    }
+  };
+
+  const getActionLabel = (action: string) => {
+    switch (action) {
+      case "status_change": return "Status Change";
+      case "document_uploaded": return "Document Upload";
+      case "document_deleted": return "Document Deleted";
+      case "note_added": return "Note Added";
+      case "include_status": return "Item Status";
+      case "include_note": return "Item Note";
+      case "formation_date": return "Formation Date";
+      case "manual_log": return "Manual Log";
+      default: return action;
+    }
+  };
 
   const openEditCustomer = () => {
     if (customer) {
@@ -751,6 +817,78 @@ export default function OrderDetail() {
                   ))}
                 </div>
               ) : <p className="text-sm text-muted-foreground">No documents yet</p>}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg flex items-center gap-2"><Activity className="h-4 w-4" />Activity Log</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2 p-3 rounded-lg border border-dashed">
+                <textarea
+                  className="w-full rounded-md border p-2 text-sm bg-background resize-none"
+                  rows={2}
+                  placeholder="Log an activity..."
+                  value={logDescription}
+                  onChange={(e) => setLogDescription(e.target.value)}
+                />
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-xs"
+                    onClick={() => logFileRef.current?.click()}
+                  >
+                    <Paperclip className="h-3 w-3 mr-1" />{logFile ? logFile.name : "Attach File"}
+                  </Button>
+                  <input
+                    ref={logFileRef}
+                    type="file"
+                    className="hidden"
+                    onChange={(e) => { if (e.target.files?.[0]) setLogFile(e.target.files[0]); }}
+                  />
+                  {logFile && (
+                    <Button variant="ghost" size="sm" className="text-xs h-7 px-2" onClick={() => { setLogFile(null); if (logFileRef.current) logFileRef.current.value = ""; }}>
+                      <X className="h-3 w-3 mr-1" />Remove
+                    </Button>
+                  )}
+                  <div className="flex-1" />
+                  <Button
+                    size="sm"
+                    onClick={() => logMutation.mutate()}
+                    disabled={!logDescription.trim() || logMutation.isPending}
+                  >
+                    <Plus className="h-3.5 w-3.5 mr-1" />{logMutation.isPending ? "Saving..." : "Add Log"}
+                  </Button>
+                </div>
+              </div>
+
+              {activityLogs.length > 0 ? (
+                <div className="space-y-1">
+                  {activityLogs.map(log => (
+                    <div key={log.id} className="flex items-start gap-3 p-2.5 rounded-md hover:bg-accent/50 transition-colors">
+                      <div className="mt-0.5 shrink-0">{getActionIcon(log.action)}</div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <Badge variant="outline" className="text-[10px] h-4 font-medium">{getActionLabel(log.action)}</Badge>
+                          <span className="text-[11px] text-muted-foreground">{formatPKT(log.created_at)}</span>
+                        </div>
+                        <p className="text-sm mt-0.5">{log.description}</p>
+                        {log.file_name && (
+                          <div className="flex items-center gap-1.5 mt-1">
+                            <FileText className="h-3 w-3 text-muted-foreground" />
+                            <span className="text-xs text-muted-foreground">{log.file_name}</span>
+                            {log.dropbox_path && (
+                              <Badge variant="outline" className="text-[10px] h-4 gap-0.5"><Cloud className="h-2.5 w-2.5" />Dropbox</Badge>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : <p className="text-sm text-muted-foreground">No activity logged yet</p>}
             </CardContent>
           </Card>
         </div>

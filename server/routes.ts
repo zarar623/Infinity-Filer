@@ -298,7 +298,51 @@ export async function registerRoutes(
 
   app.patch("/api/orders/:id", async (req, res) => {
     try {
-      const data = await storage.updateOrder(Number(req.params.id), req.body);
+      const orderId = Number(req.params.id);
+      const oldOrder = await storage.getOrder(orderId);
+      const data = await storage.updateOrder(orderId, req.body);
+
+      if (oldOrder && data) {
+        if (req.body.status && req.body.status !== oldOrder.status) {
+          await storage.createOrderActivityLog({
+            order_id: orderId,
+            action: "status_change",
+            description: `Status changed from "${oldOrder.status}" to "${req.body.status}"`,
+          });
+        }
+        if (req.body.formation_date && req.body.formation_date !== oldOrder.formation_date) {
+          await storage.createOrderActivityLog({
+            order_id: orderId,
+            action: "formation_date",
+            description: `Formation date ${req.body.formation_date ? `set to ${req.body.formation_date}` : "cleared"}`,
+          });
+        }
+        if (req.body.includes_meta) {
+          const oldMeta = oldOrder.includes_meta || {};
+          const newMeta = req.body.includes_meta || {};
+          for (const key of Object.keys(newMeta)) {
+            const oldStatus = oldMeta[key]?.status || "pending";
+            const newStatus = newMeta[key]?.status || "pending";
+            if (oldStatus !== newStatus) {
+              await storage.createOrderActivityLog({
+                order_id: orderId,
+                action: "include_status",
+                description: `"${key}" marked as ${newStatus}`,
+              });
+            }
+            const oldNote = oldMeta[key]?.note || "";
+            const newNote = newMeta[key]?.note || "";
+            if (oldNote !== newNote && newNote) {
+              await storage.createOrderActivityLog({
+                order_id: orderId,
+                action: "include_note",
+                description: `Note updated for "${key}": ${newNote}`,
+              });
+            }
+          }
+        }
+      }
+
       res.json(data);
     } catch (e) { res.status(400).json({ message: (e as Error).message }); }
   });
@@ -312,7 +356,13 @@ export async function registerRoutes(
 
   app.post("/api/orders/:id/notes", async (req, res) => {
     try {
-      const data = await storage.createOrderNote({ ...req.body, order_id: Number(req.params.id) });
+      const orderId = Number(req.params.id);
+      const data = await storage.createOrderNote({ ...req.body, order_id: orderId });
+      await storage.createOrderActivityLog({
+        order_id: orderId,
+        action: "note_added",
+        description: `Note added: "${req.body.header || "Untitled"}"`,
+      });
       res.json(data);
     } catch (e) { res.status(400).json({ message: (e as Error).message }); }
   });
@@ -356,6 +406,14 @@ export async function registerRoutes(
         file_path: result.path,
         dropbox_path: result.path,
         linked_include: linkedInclude,
+      });
+      await storage.createOrderActivityLog({
+        order_id: orderId,
+        action: "document_uploaded",
+        description: `Document uploaded: "${sanitizedName}"${linkedInclude ? ` (linked to ${linkedInclude})` : ""}`,
+        file_name: originalName,
+        file_path: result.path,
+        dropbox_path: result.path,
       });
       res.json(doc);
     } catch (e) { res.status(400).json({ message: (e as Error).message }); }
@@ -401,6 +459,14 @@ export async function registerRoutes(
           linked_include: linkedInclude,
         });
         results.push(doc);
+        await storage.createOrderActivityLog({
+          order_id: orderId,
+          action: "document_uploaded",
+          description: `Document uploaded: "${sanitizedName}"${linkedInclude ? ` (linked to ${linkedInclude})` : ""}`,
+          file_name: file.originalname,
+          file_path: uploadResult.path,
+          dropbox_path: uploadResult.path,
+        });
       }
       res.json(results);
     } catch (e) { res.status(400).json({ message: (e as Error).message }); }
@@ -457,8 +523,51 @@ export async function registerRoutes(
       }
 
       await storage.deleteOrderDocument(doc.id);
+      await storage.createOrderActivityLog({
+        order_id: Number(req.params.orderId),
+        action: "document_deleted",
+        description: `Document deleted: "${doc.document_name || doc.file_name}"`,
+      });
       res.json({ success: true });
     } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
+  app.get("/api/orders/:id/activity-logs", async (req, res) => {
+    try {
+      const data = await storage.getOrderActivityLogs(Number(req.params.id));
+      res.json(data);
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
+  app.post("/api/orders/:id/activity-logs", upload.single("file"), async (req, res) => {
+    try {
+      const orderId = Number(req.params.id);
+      let fileMeta = { file_name: "", file_path: "", dropbox_path: "" };
+
+      if (req.file) {
+        const connected = await isDropboxConnected();
+        if (!connected) {
+          return res.status(400).json({ message: "Dropbox is not connected." });
+        }
+        const order = await storage.getOrder(orderId);
+        const folderName = order
+          ? `${order.company_name || "Unknown"} - ${order.order_number}`.replace(/[^a-zA-Z0-9_\-\s]/g, "")
+          : `Order-${orderId}`;
+        const ext = path.extname(req.file.originalname);
+        const sanitizedName = req.file.originalname.replace(/[^a-zA-Z0-9_\-\s.]/g, "").trim();
+        const dropboxPath = `/InfinityFiler/Orders/${folderName}/Logs/${sanitizedName}`;
+        const result = await uploadToDropbox(req.file.buffer, dropboxPath);
+        fileMeta = { file_name: req.file.originalname, file_path: result.path, dropbox_path: result.path };
+      }
+
+      const data = await storage.createOrderActivityLog({
+        order_id: orderId,
+        action: req.body.action || "manual_log",
+        description: req.body.description || "",
+        ...fileMeta,
+      });
+      res.json(data);
+    } catch (e) { res.status(400).json({ message: (e as Error).message }); }
   });
 
   app.get("/api/reminders", async (_req, res) => {

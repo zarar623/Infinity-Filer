@@ -24,6 +24,14 @@ interface IncludeFile {
   docName: string;
 }
 
+interface ServiceGroup {
+  key: string;
+  name: string;
+  includes: string[];
+  allDelivered: boolean;
+  deliveredCount: number;
+}
+
 export default function OrderDetail() {
   const [, params] = useRoute("/orders/:id");
   const id = Number(params?.id);
@@ -47,7 +55,7 @@ export default function OrderDetail() {
   const [includeFiles, setIncludeFiles] = useState<IncludeFile[]>([]);
   const includeFileRef = useRef<HTMLInputElement>(null);
   const [uploadingInclude, setUploadingInclude] = useState(false);
-  const [expandedIncludes, setExpandedIncludes] = useState(false);
+  const [expandedServices, setExpandedServices] = useState<Record<string, boolean>>({});
 
   const { data: order, isLoading } = useQuery<Order>({ queryKey: [`/api/orders/${id}`], enabled: !!id });
   const { data: notes = [] } = useQuery<OrderNote[]>({ queryKey: [`/api/orders/${id}/notes`], enabled: !!id });
@@ -262,10 +270,38 @@ export default function OrderDetail() {
 
   const includesArr = order.includes || [];
   const deliveredCount = includesArr.filter(inc => getIncludeStatus(inc) === "delivered").length;
-  const COLLAPSED_LIMIT = 5;
-  const showToggle = includesArr.length > COLLAPSED_LIMIT;
-  const visibleIncludes = expandedIncludes ? includesArr : includesArr.slice(0, COLLAPSED_LIMIT);
   const linkedDocs = includeDialog.open ? getIncludeDocs(includeDialog.item) : [];
+
+  const serviceGroups: ServiceGroup[] = invoiceItems.length > 0
+    ? invoiceItems
+        .filter(item => item.includes && item.includes.length > 0)
+        .map((item, idx) => {
+          const incs = item.includes || [];
+          const delivered = incs.filter(inc => getIncludeStatus(inc) === "delivered").length;
+          return {
+            key: `svc-${item.id || idx}`,
+            name: item.description,
+            includes: incs,
+            allDelivered: incs.length > 0 && delivered === incs.length,
+            deliveredCount: delivered,
+          };
+        })
+    : includesArr.length > 0
+      ? [{
+          key: "svc-fallback",
+          name: order.service_type || "Services",
+          includes: includesArr,
+          allDelivered: includesArr.length > 0 && deliveredCount === includesArr.length,
+          deliveredCount,
+        }]
+      : [];
+
+  const totalGroupIncludes = serviceGroups.reduce((sum, sg) => sum + sg.includes.length, 0);
+  const totalGroupDelivered = serviceGroups.reduce((sum, sg) => sum + sg.deliveredCount, 0);
+
+  const toggleServiceExpanded = (key: string) => {
+    setExpandedServices(prev => ({ ...prev, [key]: !prev[key] }));
+  };
 
   return (
     <div className="p-6 space-y-6">
@@ -302,7 +338,24 @@ export default function OrderDetail() {
             <div><p className="text-xs text-muted-foreground">Customer</p><p className="text-sm">{order.customer_name}</p></div>
             <div className="overflow-hidden">
               <p className="text-xs text-muted-foreground">Services ({allServices.length})</p>
-              {allServices.length > 0 ? (
+              {serviceGroups.length > 0 ? (
+                <div className="flex flex-wrap gap-1 mt-1 max-w-full">
+                  {serviceGroups.map((sg, i) => (
+                    <Badge
+                      key={i}
+                      variant="outline"
+                      className={`text-xs font-normal max-w-full truncate ${
+                        sg.allDelivered
+                          ? "border-green-300 text-green-700 bg-green-50 dark:border-green-700 dark:text-green-400 dark:bg-green-950/20"
+                          : "border-red-300 text-red-700 bg-red-50 dark:border-red-700 dark:text-red-400 dark:bg-red-950/20"
+                      }`}
+                    >
+                      {sg.allDelivered ? <CheckCircle2 className="h-3 w-3 mr-1 shrink-0" /> : <Clock className="h-3 w-3 mr-1 shrink-0" />}
+                      {sg.name}
+                    </Badge>
+                  ))}
+                </div>
+              ) : allServices.length > 0 ? (
                 <div className="flex flex-wrap gap-1 mt-1 max-w-full">
                   {allServices.map((svc, i) => (
                     <Badge key={i} variant="outline" className="text-xs font-normal max-w-full truncate">{svc}</Badge>
@@ -333,7 +386,7 @@ export default function OrderDetail() {
         </Card>
 
         <div className="lg:col-span-2 space-y-6">
-          {includesArr.length > 0 && (
+          {serviceGroups.length > 0 && (
             <Card>
               <CardHeader className="pb-3">
                 <div className="flex items-center justify-between">
@@ -342,81 +395,99 @@ export default function OrderDetail() {
                     What's Included
                   </CardTitle>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground">{deliveredCount}/{includesArr.length}</span>
+                    <span className="text-xs text-muted-foreground">{totalGroupDelivered}/{totalGroupIncludes}</span>
                     <div className="w-20 h-1.5 bg-muted rounded-full overflow-hidden">
                       <div
                         className="h-full bg-green-500 rounded-full transition-all"
-                        style={{ width: `${includesArr.length > 0 ? (deliveredCount / includesArr.length) * 100 : 0}%` }}
+                        style={{ width: `${totalGroupIncludes > 0 ? (totalGroupDelivered / totalGroupIncludes) * 100 : 0}%` }}
                       />
                     </div>
                   </div>
                 </div>
               </CardHeader>
-              <CardContent className="pt-0">
-                <div className="divide-y">
-                  {visibleIncludes.map((inc, i) => {
-                    const status = getIncludeStatus(inc);
-                    const note = getIncludeNote(inc);
-                    const itemDocs = getIncludeDocs(inc);
-                    const isDelivered = status === "delivered";
-                    return (
-                      <div key={i} className="flex items-center gap-2 py-2 group">
-                        <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${isDelivered ? "bg-green-500" : "bg-red-500"}`} />
-                        <span className={`text-sm flex-1 min-w-0 truncate ${isDelivered ? "text-muted-foreground line-through" : ""}`}>
-                          {inc}
+              <CardContent className="pt-0 space-y-2">
+                {serviceGroups.map((sg) => {
+                  const isExpanded = expandedServices[sg.key] !== false;
+                  return (
+                    <div key={sg.key} className={`rounded-lg border overflow-hidden ${sg.allDelivered ? "border-green-200 dark:border-green-800" : "border-red-200 dark:border-red-800"}`}>
+                      <button
+                        onClick={() => toggleServiceExpanded(sg.key)}
+                        className={`w-full flex items-center gap-2 px-3 py-2 text-left transition-colors ${
+                          sg.allDelivered
+                            ? "bg-green-50 hover:bg-green-100 dark:bg-green-950/30 dark:hover:bg-green-950/50"
+                            : "bg-red-50 hover:bg-red-100 dark:bg-red-950/30 dark:hover:bg-red-950/50"
+                        }`}
+                      >
+                        {sg.allDelivered ? (
+                          <CheckCircle2 className="h-4 w-4 text-green-600 dark:text-green-400 shrink-0" />
+                        ) : (
+                          <Clock className="h-4 w-4 text-red-600 dark:text-red-400 shrink-0" />
+                        )}
+                        <span className={`text-sm font-medium flex-1 min-w-0 truncate ${
+                          sg.allDelivered ? "text-green-800 dark:text-green-300" : "text-red-800 dark:text-red-300"
+                        }`}>
+                          {sg.name}
                         </span>
-                        {note && (
-                          <span className="text-xs text-muted-foreground italic max-w-[120px] truncate hidden sm:inline" title={note}>
-                            {note}
-                          </span>
-                        )}
-                        {itemDocs.length > 0 && (
-                          <Badge variant="outline" className="text-[10px] px-1 py-0 gap-0.5 shrink-0">
-                            <Paperclip className="h-2.5 w-2.5" />{itemDocs.length}
-                          </Badge>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-6 px-2 text-xs shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
-                          onClick={() => openIncludeDialog(inc)}
-                        >
-                          <Pencil className="h-3 w-3 mr-1" />Details
-                        </Button>
-                        <Button
-                          variant={isDelivered ? "outline" : "default"}
-                          size="sm"
-                          className={`h-6 px-2 text-[11px] shrink-0 ${
-                            isDelivered
-                              ? "border-green-300 text-green-700 hover:bg-green-50 dark:border-green-700 dark:text-green-400"
-                              : "bg-red-600 hover:bg-red-700 text-white"
-                          }`}
-                          onClick={() => handleToggleStatus(inc)}
-                        >
-                          {isDelivered ? (
-                            <><CheckCircle2 className="h-3 w-3 mr-0.5" />Delivered</>
-                          ) : (
-                            <><Clock className="h-3 w-3 mr-0.5" />Pending</>
-                          )}
-                        </Button>
-                      </div>
-                    );
-                  })}
-                </div>
-                {showToggle && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="w-full mt-1 text-xs text-muted-foreground"
-                    onClick={() => setExpandedIncludes(!expandedIncludes)}
-                  >
-                    {expandedIncludes ? (
-                      <><ChevronUp className="h-3 w-3 mr-1" />Show less</>
-                    ) : (
-                      <><ChevronDown className="h-3 w-3 mr-1" />Show all {includesArr.length} items</>
-                    )}
-                  </Button>
-                )}
+                        <span className={`text-xs shrink-0 ${sg.allDelivered ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"}`}>
+                          {sg.deliveredCount}/{sg.includes.length}
+                        </span>
+                        {isExpanded ? <ChevronUp className="h-3.5 w-3.5 text-muted-foreground shrink-0" /> : <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
+                      </button>
+                      {isExpanded && (
+                        <div className="divide-y border-t">
+                          {sg.includes.map((inc, i) => {
+                            const status = getIncludeStatus(inc);
+                            const note = getIncludeNote(inc);
+                            const itemDocs = getIncludeDocs(inc);
+                            const isDelivered = status === "delivered";
+                            return (
+                              <div key={i} className="flex items-center gap-2 py-2 px-3 group">
+                                <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${isDelivered ? "bg-green-500" : "bg-red-500"}`} />
+                                <span className={`text-sm flex-1 min-w-0 truncate ${isDelivered ? "text-muted-foreground line-through" : ""}`}>
+                                  {inc}
+                                </span>
+                                {note && (
+                                  <span className="text-xs text-muted-foreground italic max-w-[120px] truncate hidden sm:inline" title={note}>
+                                    {note}
+                                  </span>
+                                )}
+                                {itemDocs.length > 0 && (
+                                  <Badge variant="outline" className="text-[10px] px-1 py-0 gap-0.5 shrink-0">
+                                    <Paperclip className="h-2.5 w-2.5" />{itemDocs.length}
+                                  </Badge>
+                                )}
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-6 px-2 text-xs shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
+                                  onClick={() => openIncludeDialog(inc)}
+                                >
+                                  <Pencil className="h-3 w-3 mr-1" />Details
+                                </Button>
+                                <Button
+                                  variant={isDelivered ? "outline" : "default"}
+                                  size="sm"
+                                  className={`h-6 px-2 text-[11px] shrink-0 ${
+                                    isDelivered
+                                      ? "border-green-300 text-green-700 hover:bg-green-50 dark:border-green-700 dark:text-green-400"
+                                      : "bg-red-600 hover:bg-red-700 text-white"
+                                  }`}
+                                  onClick={() => handleToggleStatus(inc)}
+                                >
+                                  {isDelivered ? (
+                                    <><CheckCircle2 className="h-3 w-3 mr-0.5" />Delivered</>
+                                  ) : (
+                                    <><Clock className="h-3 w-3 mr-0.5" />Pending</>
+                                  )}
+                                </Button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </CardContent>
             </Card>
           )}

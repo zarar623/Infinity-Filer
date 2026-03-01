@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
@@ -7,22 +7,30 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Plus, Search, Eye } from "lucide-react";
+import { Plus, Search, Eye, Archive } from "lucide-react";
 import type { Invoice } from "@shared/schema";
 
 export default function Invoices() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [viewMode, setViewMode] = useState<"active" | "archived">("active");
   const { data: invoices = [], isLoading } = useQuery<Invoice[]>({ queryKey: ["/api/invoices"] });
 
-  const filtered = invoices.filter(inv => {
-    const matchesSearch = inv.invoice_number.toLowerCase().includes(search.toLowerCase()) ||
-      inv.customer_name.toLowerCase().includes(search.toLowerCase()) ||
-      inv.company_name.toLowerCase().includes(search.toLowerCase()) ||
-      inv.order_number.toLowerCase().includes(search.toLowerCase());
-    const matchesStatus = statusFilter === "all" || inv.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
+  const archivedCount = useMemo(() => invoices.filter(inv => inv.status === "archived").length, [invoices]);
+
+  const filtered = useMemo(() => {
+    return invoices.filter(inv => {
+      if (viewMode === "archived") return inv.status === "archived";
+      if (inv.status === "archived") return false;
+
+      const matchesSearch = inv.invoice_number.toLowerCase().includes(search.toLowerCase()) ||
+        inv.customer_name.toLowerCase().includes(search.toLowerCase()) ||
+        inv.company_name.toLowerCase().includes(search.toLowerCase()) ||
+        inv.order_number.toLowerCase().includes(search.toLowerCase());
+      const matchesStatus = statusFilter === "all" || inv.status === statusFilter;
+      return matchesSearch && matchesStatus;
+    });
+  }, [invoices, search, statusFilter, viewMode]);
 
   const statusColors: Record<string, string> = {
     paid: "default",
@@ -30,45 +38,73 @@ export default function Invoices() {
     "partial-paid": "default",
     overdue: "destructive",
     cancelled: "secondary",
+    archived: "secondary",
   };
 
   const statusCustomStyles: Record<string, string> = {
     "partial-paid": "bg-blue-100 text-blue-800 border-blue-200 hover:bg-blue-100",
+    archived: "bg-slate-200 text-slate-600 border-slate-300",
   };
 
   return (
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between gap-4 flex-wrap">
-        <h1 className="text-2xl font-bold" data-testid="text-invoices-title">Invoices</h1>
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-bold" data-testid="text-invoices-title">Invoices</h1>
+          <div className="flex rounded-lg border overflow-hidden">
+            <button
+              onClick={() => setViewMode("active")}
+              className={`px-3 py-1.5 text-sm font-medium transition-colors ${viewMode === "active" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:bg-accent"}`}
+            >
+              Active
+            </button>
+            <button
+              onClick={() => setViewMode("archived")}
+              className={`px-3 py-1.5 text-sm font-medium transition-colors flex items-center gap-1.5 ${viewMode === "archived" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:bg-accent"}`}
+            >
+              <Archive className="h-3.5 w-3.5" />
+              Archived{archivedCount > 0 ? ` (${archivedCount})` : ""}
+            </button>
+          </div>
+        </div>
         <Link href="/invoices/create">
           <Button data-testid="button-create-invoice"><Plus className="h-4 w-4 mr-2" />Create Invoice</Button>
         </Link>
       </div>
 
-      <div className="flex items-center gap-3 flex-wrap">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input className="pl-10" placeholder="Search invoices..." value={search} onChange={(e) => setSearch(e.target.value)} data-testid="input-search-invoices" />
+      {viewMode === "active" && (
+        <div className="flex items-center gap-3 flex-wrap">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input className="pl-10" placeholder="Search invoices..." value={search} onChange={(e) => setSearch(e.target.value)} data-testid="input-search-invoices" />
+          </div>
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="w-[150px]" data-testid="select-invoice-status">
+              <SelectValue placeholder="Status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Status</SelectItem>
+              <SelectItem value="pending">Pending</SelectItem>
+              <SelectItem value="partial-paid">Partial Paid</SelectItem>
+              <SelectItem value="paid">Paid</SelectItem>
+              <SelectItem value="overdue">Overdue</SelectItem>
+              <SelectItem value="cancelled">Cancelled</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-[150px]" data-testid="select-invoice-status">
-            <SelectValue placeholder="Status" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Status</SelectItem>
-            <SelectItem value="pending">Pending</SelectItem>
-            <SelectItem value="partial-paid">Partial Paid</SelectItem>
-            <SelectItem value="paid">Paid</SelectItem>
-            <SelectItem value="overdue">Overdue</SelectItem>
-            <SelectItem value="cancelled">Cancelled</SelectItem>
-          </SelectContent>
-        </Select>
+      )}
+
+      <div className="text-xs text-muted-foreground">
+        {viewMode === "archived"
+          ? `${filtered.length} archived invoice${filtered.length !== 1 ? "s" : ""}`
+          : `Showing ${filtered.length} of ${invoices.length - archivedCount} invoice${(invoices.length - archivedCount) !== 1 ? "s" : ""}`
+        }
       </div>
 
       {isLoading ? (
         <div className="space-y-3">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-16" />)}</div>
       ) : filtered.length === 0 ? (
-        <Card><CardContent className="p-8 text-center text-muted-foreground">No invoices found</CardContent></Card>
+        <Card><CardContent className="p-8 text-center text-muted-foreground">{viewMode === "archived" ? "No archived invoices" : "No invoices found"}</CardContent></Card>
       ) : (
         <div className="grid gap-3">
           {filtered.map((invoice) => (

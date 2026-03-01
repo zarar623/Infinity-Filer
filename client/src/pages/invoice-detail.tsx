@@ -27,6 +27,7 @@ function getStatusStyle(status: string) {
     case "partial-paid": return { bg: "#dbeafe", color: "#1e40af", label: "PARTIAL PAID" };
     case "overdue": return { bg: "#fee2e2", color: "#991b1b", label: "OVERDUE" };
     case "cancelled": return { bg: "#f3f4f6", color: "#6b7280", label: "CANCELLED" };
+    case "archived": return { bg: "#e2e8f0", color: "#475569", label: "ARCHIVED" };
     default: return { bg: "#f3f4f6", color: "#6b7280", label: status.toUpperCase() };
   }
 }
@@ -423,7 +424,7 @@ export default function InvoiceDetail() {
         <div className="flex items-center gap-3">
           <Link href="/invoices"><Button variant="ghost" size="icon"><ArrowLeft className="h-4 w-4" /></Button></Link>
           <h1 className="text-2xl font-bold" data-testid="text-invoice-detail-number">{invoice.invoice_number}</h1>
-          <Badge variant={invoice.status === "paid" ? "default" : invoice.status === "partial-paid" ? "default" : "secondary"} className={invoice.status === "partial-paid" ? "bg-blue-100 text-blue-800 border-blue-200" : ""}>{invoice.status}</Badge>
+          <Badge variant={invoice.status === "paid" ? "default" : invoice.status === "partial-paid" ? "default" : "secondary"} className={invoice.status === "partial-paid" ? "bg-blue-100 text-blue-800 border-blue-200" : invoice.status === "archived" ? "bg-slate-200 text-slate-600 border-slate-300" : ""}>{invoice.status}</Badge>
         </div>
         <div className="flex items-center gap-2">
           <Select value={invoice.status} onValueChange={(val) => updateMutation.mutate(val)}>
@@ -434,6 +435,7 @@ export default function InvoiceDetail() {
               <SelectItem value="paid">Paid</SelectItem>
               <SelectItem value="overdue">Overdue</SelectItem>
               <SelectItem value="cancelled">Cancelled</SelectItem>
+              <SelectItem value="archived">Archived</SelectItem>
             </SelectContent>
           </Select>
           <Button variant="outline" onClick={() => setPaymentOpen(true)}>

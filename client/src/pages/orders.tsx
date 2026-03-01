@@ -33,6 +33,7 @@ function InvoiceStatusBadge({ status }: { status: string }) {
     pending: "bg-yellow-100 text-yellow-800 border-yellow-200",
     overdue: "bg-red-100 text-red-800 border-red-200",
     cancelled: "bg-gray-100 text-gray-600 border-gray-200",
+    archived: "bg-slate-200 text-slate-600 border-slate-300",
     unknown: "bg-gray-100 text-gray-500 border-gray-200",
   };
   return (

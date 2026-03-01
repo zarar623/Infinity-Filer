@@ -35,6 +35,15 @@ interface LineItem {
   includes: string[];
   fromBundle?: string;
   currencyTax: boolean;
+  llc_type: string;
+}
+
+function isLLCFormation(item: LineItem, services: Service[]): boolean {
+  if (item.service_id) {
+    const service = services.find(s => s.id === item.service_id);
+    if (service) return service.category === "LLC Formation";
+  }
+  return item.description.toLowerCase().includes("llc formation");
 }
 
 export default function CreateInvoice() {
@@ -47,7 +56,7 @@ export default function CreateInvoice() {
   const { data: exchangeRate } = useQuery<{ rate: number; lastUpdated: string }>({ queryKey: ["/api/exchange-rate"] });
 
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
-  const [items, setItems] = useState<LineItem[]>([{ description: "", state: "", quantity: 1, unit_price: 0, service_id: null, includes: [], currencyTax: true }]);
+  const [items, setItems] = useState<LineItem[]>([{ description: "", state: "", quantity: 1, unit_price: 0, service_id: null, includes: [], currencyTax: true, llc_type: "" }]);
   const [discountPercentage, setDiscountPercentage] = useState(0);
   const [discountAmount, setDiscountAmount] = useState(0);
   const [discountNote, setDiscountNote] = useState("");
@@ -81,7 +90,7 @@ export default function CreateInvoice() {
   const discCalc = discountPercentage > 0 ? subtotal * (discountPercentage / 100) : discountAmount;
   const total = subtotal - discCalc;
 
-  const addItem = () => setItems([...items, { description: "", state: "", quantity: 1, unit_price: 0, service_id: null, includes: [], currencyTax: true }]);
+  const addItem = () => setItems([...items, { description: "", state: "", quantity: 1, unit_price: 0, service_id: null, includes: [], currencyTax: true, llc_type: "" }]);
   const removeItem = (index: number) => setItems(items.filter((_, i) => i !== index));
 
   const updateItem = (index: number, field: string, value: any) => {
@@ -103,6 +112,7 @@ export default function CreateInvoice() {
         service_id: service.id,
         includes: service.includes || [],
         currencyTax: true,
+        llc_type: "",
       };
       setItems(updated);
     }
@@ -137,6 +147,7 @@ export default function CreateInvoice() {
         includes: service?.includes || [],
         fromBundle: bundle.name,
         currencyTax: true,
+        llc_type: "",
       };
     });
 
@@ -152,6 +163,7 @@ export default function CreateInvoice() {
         includes: [],
         fromBundle: bundle.name,
         currencyTax: false,
+        llc_type: "",
       });
     } else if (bundle.discount_type === "fixed" && Number(bundle.discount_amount) > 0) {
       newItems.push({
@@ -163,6 +175,7 @@ export default function CreateInvoice() {
         includes: [],
         fromBundle: bundle.name,
         currencyTax: false,
+        llc_type: "",
       });
     }
 
@@ -184,6 +197,7 @@ export default function CreateInvoice() {
         service_id: item.service_id,
         includes: item.includes || [],
         currency_tax: item.currencyTax,
+        llc_type: item.llc_type,
       }));
 
       let pkrData: any = { pkr_enabled: false, pkr_rate: 0, pkr_tax_rate: 0, pkr_amount: 0, pkr_tax_amount: 0, pkr_total: 0 };
@@ -351,6 +365,25 @@ export default function CreateInvoice() {
                       <Input type="number" min={0} step="0.01" value={item.unit_price} onChange={(e) => updateItem(index, "unit_price", Number(e.target.value))} data-testid={`input-item-price-${index}`} />
                     </div>
                   </div>
+                  {isLLCFormation(item, services) && (
+                    <div>
+                      <Label className="text-xs">LLC Type</Label>
+                      <Select value={item.llc_type || undefined} onValueChange={(val) => updateItem(index, "llc_type", val)}>
+                        <SelectTrigger data-testid={`select-llc-type-${index}`}>
+                          <SelectValue placeholder="Select LLC type..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="single-member">Single Member LLC</SelectItem>
+                          <SelectItem value="multi-member">Multi-Member LLC</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+                  {item.llc_type && (
+                    <Badge variant="outline" className="text-[10px] w-fit">
+                      {item.llc_type === "single-member" ? "Single Member LLC" : "Multi-Member LLC"}
+                    </Badge>
+                  )}
                   {item.includes && item.includes.length > 0 && (
                     <div className="p-2 rounded bg-accent/50">
                       <Label className="text-xs text-muted-foreground">What's Included</Label>
@@ -410,6 +443,7 @@ export default function CreateInvoice() {
                           service_id: s.id,
                           includes: s.includes || [],
                           currencyTax: true,
+                          llc_type: "",
                         };
                         const hasEmptyFirst = items.length === 1 && !items[0].description;
                         setItems(hasEmptyFirst ? [newItem] : [...items, newItem]);

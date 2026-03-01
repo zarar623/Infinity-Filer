@@ -50,6 +50,7 @@ export interface Service {
   recommended: boolean;
   tax_free: boolean;
   annual_franchise_tax: number;
+  federal_tax_reminder: string;
   notes: string;
   timeframe: string;
   is_active: boolean;
@@ -77,6 +78,7 @@ export const insertServiceSchema = z.object({
   recommended: z.boolean().default(false),
   tax_free: z.boolean().default(false),
   annual_franchise_tax: z.number().default(0),
+  federal_tax_reminder: z.string().default(""),
   notes: z.string().default(""),
   timeframe: z.string().default(""),
   is_active: z.boolean().default(true),
@@ -182,6 +184,7 @@ export interface InvoiceItem {
   total: number;
   includes: string[];
   currency_tax: boolean;
+  llc_type: string;
 }
 
 export interface IncludeMeta {
@@ -324,6 +327,27 @@ export interface CompanySettings {
   currency_conversion_tax: number;
   dropbox_refresh_token: string | null;
   updated_at: string;
+}
+
+export interface ComplianceRecord {
+  id: number;
+  order_id: number;
+  customer_id: number;
+  customer_name: string;
+  company_name: string;
+  service_name: string;
+  service_category: string;
+  state: string;
+  llc_type: string;
+  formation_date: string;
+  annual_report_due: string;
+  annual_report_status: string;
+  federal_tax_due: string;
+  federal_tax_status: string;
+  federal_tax_reminder_date: string;
+  reminder_count: number;
+  last_reminder_sent: string | null;
+  created_at: string;
 }
 
 export const US_STATES = [

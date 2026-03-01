@@ -17,7 +17,7 @@ import {
   MessageSquare, Paperclip, ChevronDown, ChevronUp, X, Activity,
   FileUp, RefreshCw, ClipboardList, AlertCircle, ShieldCheck
 } from "lucide-react";
-import type { Order, OrderNote, OrderDocument, OrderActivityLog, CustomerDocument, Invoice, InvoiceItem, InvoicePayment, Customer, IncludeMeta, FormationDateEntry } from "@shared/schema";
+import type { Order, OrderNote, OrderDocument, OrderActivityLog, CustomerDocument, Invoice, InvoiceItem, InvoicePayment, Customer, IncludeMeta, FormationDateEntry, ComplianceRecord } from "@shared/schema";
 import CustomerFormFields from "@/components/customer-form-fields";
 
 interface IncludeFile {
@@ -123,6 +123,10 @@ export default function OrderDetail() {
   const { data: customerDocs = [] } = useQuery<CustomerDocument[]>({
     queryKey: [`/api/customers/${order?.customer_id}/documents`],
     enabled: !!order?.customer_id,
+  });
+  const { data: complianceRecords = [] } = useQuery<ComplianceRecord[]>({
+    queryKey: [`/api/orders/${id}/compliance`],
+    enabled: !!id,
   });
 
   const includesMeta: Record<string, IncludeMeta> = order?.includes_meta || {};
@@ -238,6 +242,38 @@ export default function OrderDetail() {
     },
     onError: (e) => toast({ title: "Error", description: (e as Error).message, variant: "destructive" }),
   });
+
+  const complianceMutation = useMutation({
+    mutationFn: async (data: any) => {
+      const res = await apiRequest("POST", `/api/orders/${id}/compliance`, data);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [`/api/orders/${id}/compliance`] });
+    },
+  });
+
+  const updateComplianceMutation = useMutation({
+    mutationFn: async ({ recordId, data }: { recordId: number; data: any }) => {
+      const res = await apiRequest("PATCH", `/api/compliance-records/${recordId}`, data);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [`/api/orders/${id}/compliance`] });
+      toast({ title: "Compliance record updated" });
+    },
+    onError: (e) => toast({ title: "Error", description: (e as Error).message, variant: "destructive" }),
+  });
+
+  const isFormationService = (name: string): boolean => {
+    const lower = name.toLowerCase();
+    return lower.includes("llc") || lower.includes("c-corp") || lower.includes("c corp") || lower.includes("ccorp");
+  };
+
+  const getLlcTypeForService = (serviceName: string): string => {
+    const item = invoiceItems.find(i => i.description === serviceName);
+    return item?.llc_type || "";
+  };
 
   const formatPKT = (dateStr: string): string => {
     const d = new Date(dateStr);
@@ -503,6 +539,17 @@ export default function OrderDetail() {
       const current = formationDates[serviceKey] || { date: "", state: itemState, service_name: serviceName, label };
       const updatedEntry = { ...current, date, state: current.state || itemState, service_name: serviceName, label };
       updateMutation.mutate({ formation_dates: { [serviceKey]: updatedEntry } });
+      if (isFormationService(serviceName)) {
+        const llcType = getLlcTypeForService(serviceName);
+        const category = serviceName.split(" - ")[0] || serviceName;
+        complianceMutation.mutate({
+          service_name: serviceName,
+          service_category: category,
+          state: updatedEntry.state || itemState,
+          llc_type: llcType,
+          formation_date: date,
+        });
+      }
     }
     setFormationDatePrompt({ open: false, serviceKey: "", serviceName: "", date: "", label: "" });
   };
@@ -516,6 +563,17 @@ export default function OrderDetail() {
       updatedEntry.state = itemState;
     }
     updateMutation.mutate({ formation_dates: { [sgKey]: updatedEntry } });
+    if (field === "date" && value && isFormationService(sgName)) {
+      const llcType = getLlcTypeForService(sgName);
+      const category = sgName.split(" - ")[0] || sgName;
+      complianceMutation.mutate({
+        service_name: sgName,
+        service_category: category,
+        state: updatedEntry.state || itemState,
+        llc_type: llcType,
+        formation_date: value,
+      });
+    }
   };
 
   const totalGroupIncludes = serviceGroups.reduce((sum, sg) => sum + sg.includes.length, 0);
@@ -563,20 +621,30 @@ export default function OrderDetail() {
               <p className="text-xs text-muted-foreground">Services ({allServices.length})</p>
               {serviceGroups.length > 0 ? (
                 <div className="flex flex-wrap gap-1 mt-1 max-w-full">
-                  {serviceGroups.map((sg, i) => (
-                    <Badge
-                      key={i}
-                      variant="outline"
-                      className={`text-xs font-normal max-w-full truncate ${
-                        sg.allDelivered
-                          ? "border-green-300 text-green-700 bg-green-50 dark:border-green-700 dark:text-green-400 dark:bg-green-950/20"
-                          : "border-red-300 text-red-700 bg-red-50 dark:border-red-700 dark:text-red-400 dark:bg-red-950/20"
-                      }`}
-                    >
-                      {sg.allDelivered ? <CheckCircle2 className="h-3 w-3 mr-1 shrink-0" /> : <Clock className="h-3 w-3 mr-1 shrink-0" />}
-                      {sg.name}
-                    </Badge>
-                  ))}
+                  {serviceGroups.map((sg, i) => {
+                    const sgItem = invoiceItems.find(it => it.description === sg.name);
+                    const sgLlcType = sgItem?.llc_type;
+                    return (
+                      <div key={i} className="flex items-center gap-1 max-w-full">
+                        <Badge
+                          variant="outline"
+                          className={`text-xs font-normal max-w-full truncate ${
+                            sg.allDelivered
+                              ? "border-green-300 text-green-700 bg-green-50 dark:border-green-700 dark:text-green-400 dark:bg-green-950/20"
+                              : "border-red-300 text-red-700 bg-red-50 dark:border-red-700 dark:text-red-400 dark:bg-red-950/20"
+                          }`}
+                        >
+                          {sg.allDelivered ? <CheckCircle2 className="h-3 w-3 mr-1 shrink-0" /> : <Clock className="h-3 w-3 mr-1 shrink-0" />}
+                          {sg.name}
+                        </Badge>
+                        {sgLlcType && (
+                          <Badge variant="outline" className="text-[9px] px-1 py-0 shrink-0 border-purple-300 text-purple-700 bg-purple-50 dark:border-purple-700 dark:text-purple-400 dark:bg-purple-950/20">
+                            {sgLlcType === "single-member" ? "SM" : "MM"}
+                          </Badge>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : allServices.length > 0 ? (
                 <div className="flex flex-wrap gap-1 mt-1 max-w-full">
@@ -741,6 +809,16 @@ export default function OrderDetail() {
                           }`}>
                             {sg.name}
                           </span>
+                          {(() => {
+                            const item = invoiceItems.find(i => i.description === sg.name);
+                            const llcType = item?.llc_type;
+                            if (!llcType) return null;
+                            return (
+                              <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0 border-purple-300 text-purple-700 bg-purple-50 dark:border-purple-700 dark:text-purple-400 dark:bg-purple-950/20">
+                                {llcType === "single-member" ? "Single-Member LLC" : "Multi-Member LLC"}
+                              </Badge>
+                            );
+                          })()}
                           <span className={`text-xs shrink-0 ${sg.allDelivered ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"}`}>
                             {sg.deliveredCount}/{sg.includes.length}
                           </span>
@@ -812,6 +890,76 @@ export default function OrderDetail() {
                     </div>
                   );
                 })}
+              </CardContent>
+            </Card>
+          )}
+
+          {complianceRecords.length > 0 && (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <AlertCircle className="h-4 w-4" />
+                  Compliance
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="pt-0 space-y-3">
+                {complianceRecords.map((cr) => (
+                  <div key={cr.id} className="rounded-lg border p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-sm font-medium truncate">{cr.service_name}</span>
+                        {cr.llc_type && (
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0 border-purple-300 text-purple-700 bg-purple-50 dark:border-purple-700 dark:text-purple-400 dark:bg-purple-950/20">
+                            {cr.llc_type === "single-member" ? "Single-Member" : "Multi-Member"}
+                          </Badge>
+                        )}
+                      </div>
+                      {cr.state && <Badge variant="secondary" className="text-[10px] shrink-0">{cr.state}</Badge>}
+                    </div>
+                    {cr.formation_date && (
+                      <p className="text-xs text-muted-foreground">Formation: {new Date(cr.formation_date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="p-2 rounded-md bg-accent/30 border">
+                        <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">Annual Report</p>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs">{cr.annual_report_due || "Not set"}</span>
+                          <Badge
+                            variant={cr.annual_report_status === "submitted" ? "default" : "secondary"}
+                            className={`text-[10px] ${cr.annual_report_status === "submitted" ? "bg-emerald-100 text-emerald-800 border-emerald-200" : cr.annual_report_status === "overdue" ? "bg-red-100 text-red-800 border-red-200" : ""}`}
+                          >
+                            {cr.annual_report_status}
+                          </Badge>
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-md bg-accent/30 border">
+                        <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">Federal Tax</p>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs">{cr.federal_tax_due || "Not set"}</span>
+                          <div className="flex items-center gap-1">
+                            <Badge
+                              variant={cr.federal_tax_status === "submitted" ? "default" : "secondary"}
+                              className={`text-[10px] ${cr.federal_tax_status === "submitted" ? "bg-emerald-100 text-emerald-800 border-emerald-200" : cr.federal_tax_status === "overdue" ? "bg-red-100 text-red-800 border-red-200" : ""}`}
+                            >
+                              {cr.federal_tax_status}
+                            </Badge>
+                            {cr.federal_tax_status === "pending" && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-5 px-1.5 text-[10px] border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                                onClick={() => updateComplianceMutation.mutate({ recordId: cr.id, data: { federal_tax_status: "submitted" } })}
+                                disabled={updateComplianceMutation.isPending}
+                              >
+                                <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" />Mark Submitted
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
               </CardContent>
             </Card>
           )}
@@ -900,6 +1048,11 @@ export default function OrderDetail() {
                           <tr key={item.id} className={`border-b ${status === "paid" ? "bg-emerald-50" : status === "partial" ? "bg-blue-50" : ""}`}>
                             <td className="p-2">
                               <span className={status === "paid" ? "text-emerald-800" : ""}>{item.description}</span>
+                              {item.llc_type && (
+                                <Badge variant="outline" className="ml-1.5 text-[10px] px-1.5 py-0 border-purple-300 text-purple-700 bg-purple-50 dark:border-purple-700 dark:text-purple-400 dark:bg-purple-950/20">
+                                  {item.llc_type === "single-member" ? "Single-Member" : "Multi-Member"}
+                                </Badge>
+                              )}
                             </td>
                             <td className="p-2 text-muted-foreground">{item.state || "-"}</td>
                             <td className="p-2 text-right">{item.quantity}</td>

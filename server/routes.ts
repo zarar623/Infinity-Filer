@@ -1,6 +1,6 @@
 import type { Express } from "express";
 import { type Server } from "http";
-import { storage } from "./storage";
+import { storage, calculateAnnualReportDue, calculateFederalTaxDue } from "./storage";
 import { insertCustomerSchema, insertServiceSchema, insertInvoiceSchema, insertSmtpSchema } from "@shared/schema";
 import { initializeDatabase } from "./supabase";
 import multer from "multer";
@@ -29,6 +29,7 @@ export async function registerRoutes(
   app.get("/api/dashboard", async (req, res) => {
     try {
       await storage.markOverdueInvoices();
+      await storage.generateComplianceReminders();
       const startDate = req.query.startDate as string | undefined;
       const endDate = req.query.endDate as string | undefined;
       const stats = await storage.getDashboardStats(startDate, endDate);
@@ -421,10 +422,12 @@ export async function registerRoutes(
         if (req.body.formation_dates) {
           const oldDates = oldOrder.formation_dates || {};
           const newDates = req.body.formation_dates || {};
+          let formationDateChanged = false;
           for (const key of Object.keys(newDates)) {
             const oldEntry = oldDates[key];
             const newEntry = newDates[key];
             if (!oldEntry || oldEntry.date !== newEntry.date || oldEntry.state !== newEntry.state) {
+              formationDateChanged = true;
               const parts = [];
               if (!oldEntry || oldEntry.date !== newEntry.date) {
                 parts.push(newEntry.date ? `date set to ${newEntry.date}` : "date cleared");
@@ -437,6 +440,13 @@ export async function registerRoutes(
                 action: "formation_date",
                 description: `${newEntry.label || key}: ${parts.join(", ")}`,
               });
+            }
+          }
+          if (formationDateChanged) {
+            try {
+              await storage.autoCreateComplianceRecords(orderId);
+            } catch (e) {
+              console.log("Auto-create compliance records note:", (e as Error).message);
             }
           }
         }
@@ -710,6 +720,97 @@ export async function registerRoutes(
   app.patch("/api/reminders/:id", async (req, res) => {
     try {
       const data = await storage.updateReminder(Number(req.params.id), req.body);
+      res.json(data);
+    } catch (e) { res.status(400).json({ message: (e as Error).message }); }
+  });
+
+  app.get("/api/compliance-records", async (_req, res) => {
+    try {
+      const data = await storage.getComplianceRecords();
+      res.json(data);
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
+  app.get("/api/orders/:id/compliance", async (req, res) => {
+    try {
+      const data = await storage.getComplianceRecordsByOrder(Number(req.params.id));
+      res.json(data);
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
+  app.post("/api/orders/:id/compliance", async (req, res) => {
+    try {
+      const orderId = Number(req.params.id);
+      const order = await storage.getOrder(orderId);
+      if (!order) return res.status(404).json({ message: "Order not found" });
+
+      const records = req.body.records || [req.body];
+
+      const results = [];
+      for (const record of records) {
+        const annualReportDue = record.annual_report_due ||
+          calculateAnnualReportDue(record.state || "", record.formation_date || "", record.annual_report_deadline || "");
+        const federalTaxDue = record.federal_tax_due ||
+          calculateFederalTaxDue(record.formation_date || "", record.service_category || "", record.llc_type || "");
+
+        const existing = await storage.getComplianceRecordsByOrder(orderId);
+        const match = existing.find(r => r.service_name === record.service_name && r.state === record.state);
+
+        if (match) {
+          const updated = await storage.updateComplianceRecord(match.id, {
+            ...record,
+            order_id: orderId,
+            customer_id: order.customer_id,
+            customer_name: order.customer_name,
+            company_name: order.company_name,
+            annual_report_due: annualReportDue,
+            federal_tax_due: federalTaxDue,
+          });
+          results.push(updated);
+        } else {
+          const created = await storage.createComplianceRecord({
+            order_id: orderId,
+            customer_id: order.customer_id,
+            customer_name: order.customer_name,
+            company_name: order.company_name,
+            service_name: record.service_name || "",
+            service_category: record.service_category || "",
+            state: record.state || "",
+            llc_type: record.llc_type || "",
+            formation_date: record.formation_date || "",
+            annual_report_due: annualReportDue,
+            annual_report_status: "pending",
+            federal_tax_due: federalTaxDue,
+            federal_tax_status: "pending",
+            federal_tax_reminder_date: "",
+            reminder_count: 0,
+          });
+          results.push(created);
+        }
+      }
+
+      res.json(results);
+    } catch (e) { res.status(400).json({ message: (e as Error).message }); }
+  });
+
+  app.patch("/api/compliance-records/:id", async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+
+      if (req.body.federal_tax_status === "submitted") {
+        const existing = await storage.getComplianceRecords();
+        const record = existing.find(r => r.id === id);
+        if (record && record.formation_date) {
+          const currentDue = record.federal_tax_due ? new Date(record.federal_tax_due) : new Date();
+          const nextYear = currentDue.getFullYear() + 1;
+          const nextFederalTaxDue = `${nextYear}-04-15`;
+          req.body.federal_tax_due = nextFederalTaxDue;
+          req.body.federal_tax_status = "pending";
+          req.body.reminder_count = 0;
+        }
+      }
+
+      const data = await storage.updateComplianceRecord(id, req.body);
       res.json(data);
     } catch (e) { res.status(400).json({ message: (e as Error).message }); }
   });

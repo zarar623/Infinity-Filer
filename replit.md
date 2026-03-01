@@ -100,6 +100,26 @@ npm run db:push   # Push schema changes to Supabase
 - Categories are derived from invoice_items → services (the `category` field on each service)
 - Both APIs (`/api/orders`, `/api/invoices`) return `all_categories: string[]` per record
 
+## LLC Type & Compliance Tracking
+
+- **LLC Type**: `invoice_items.llc_type` field tracks 'single-member' or 'multi-member' for LLC Formation services
+- **Federal Tax Reminder**: `services.federal_tax_reminder` field (defaults to "April 15" for LLC/C-Corp categories)
+- **Compliance Records**: `compliance_records` table tracks annual report and federal tax obligations per order/service
+  - Auto-created when formation dates are set on orders via `autoCreateComplianceRecords()`
+  - `annual_report_due` calculated from `services.annual_report_deadline` + formation date
+  - `federal_tax_due` calculated as April 15 (next year if formed current year)
+  - Statuses: 'pending' | 'submitted'
+  - When federal tax marked 'submitted', auto-advances to next year's April 15 and resets to 'pending'
+- **Auto Reminders**: `generateComplianceReminders()` runs on dashboard load
+  - Creates reminders 2 months before due dates
+  - Max 3 reminders per compliance record per type (annual_report, federal_tax)
+  - Keyed by type + order_id + company + state + service_name for uniqueness
+- **API Routes**:
+  - `GET /api/compliance-records` — list all
+  - `GET /api/orders/:id/compliance` — per order
+  - `POST /api/orders/:id/compliance` — create/update
+  - `PATCH /api/compliance-records/:id` — update status
+
 ## Deployment
 
 - Target: Autoscale

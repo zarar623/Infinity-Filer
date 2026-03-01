@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Search, Eye, X, Filter, Archive } from "lucide-react";
 import type { Order } from "@shared/schema";
 
-type OrderWithInvoice = Order & { invoice_status: string; all_services: string[]; all_categories: string[] };
+type OrderWithInvoice = Order & { invoice_status: string; all_services: string[]; all_categories: string[]; llc_types: Record<string, string> };
 
 function OrderStatusBadge({ status }: { status: string }) {
   const map: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
@@ -296,20 +296,37 @@ export default function Orders() {
                         </div>
                         <div className="mt-1 overflow-hidden">
                           {displayServices.length <= 1 ? (
-                            <p className="text-xs text-muted-foreground truncate">
-                              {displayServices[0] || "No service"}
-                              {order.state ? ` | ${order.state}` : ""}
-                              {" | "}{order.invoice_number}
-                              {" | "}{new Date(order.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-                            </p>
+                            <div className="flex items-center gap-1 flex-wrap">
+                              <p className="text-xs text-muted-foreground truncate">
+                                {displayServices[0] || "No service"}
+                                {order.state ? ` | ${order.state}` : ""}
+                                {" | "}{order.invoice_number}
+                                {" | "}{new Date(order.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                              </p>
+                              {displayServices[0] && order.llc_types?.[displayServices[0]] && (
+                                <Badge variant="outline" className="text-[9px] px-1 py-0 shrink-0 border-purple-300 text-purple-700 bg-purple-50">
+                                  {order.llc_types[displayServices[0]] === "single-member" ? "SM" : "MM"}
+                                </Badge>
+                              )}
+                            </div>
                           ) : (
                             <>
                               <div className="flex flex-wrap gap-1 mb-0.5 max-w-full overflow-hidden">
-                                {displayServices.map((svc, i) => (
-                                  <Badge key={i} variant="outline" className="text-[10px] font-normal px-1.5 py-0 shrink-0 max-w-full truncate">
-                                    {svc}
-                                  </Badge>
-                                ))}
+                                {displayServices.map((svc, i) => {
+                                  const llcType = order.llc_types?.[svc];
+                                  return (
+                                    <span key={i} className="inline-flex items-center gap-0.5">
+                                      <Badge variant="outline" className="text-[10px] font-normal px-1.5 py-0 shrink-0 max-w-full truncate">
+                                        {svc}
+                                      </Badge>
+                                      {llcType && (
+                                        <Badge variant="outline" className="text-[9px] px-1 py-0 shrink-0 border-purple-300 text-purple-700 bg-purple-50">
+                                          {llcType === "single-member" ? "SM" : "MM"}
+                                        </Badge>
+                                      )}
+                                    </span>
+                                  );
+                                })}
                               </div>
                               <p className="text-xs text-muted-foreground truncate">
                                 {order.state ? `${order.state} | ` : ""}

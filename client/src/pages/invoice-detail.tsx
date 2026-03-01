@@ -157,7 +157,7 @@ export default function InvoiceDetail() {
         : "";
       return `
         <tr>
-          <td style="padding:12px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#1f2937;">${esc(item.description)}${invoice.pkr_enabled && item.currency_tax ? ' <span style="display:inline-block;font-size:9px;padding:1px 5px;border:1px solid #a7f3d0;color:#047857;border-radius:3px;margin-left:6px;vertical-align:middle;">Tax</span>' : ''}</td>
+          <td style="padding:12px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#1f2937;">${esc(item.description)}${item.llc_type ? ` <span style="display:inline-block;font-size:9px;padding:1px 5px;border:1px solid #c4b5fd;color:#6d28d9;border-radius:3px;margin-left:6px;vertical-align:middle;">${item.llc_type === 'single-member' ? 'Single-Member LLC' : 'Multi-Member LLC'}</span>` : ''}${invoice.pkr_enabled && item.currency_tax ? ' <span style="display:inline-block;font-size:9px;padding:1px 5px;border:1px solid #a7f3d0;color:#047857;border-radius:3px;margin-left:6px;vertical-align:middle;">Tax</span>' : ''}</td>
           <td style="padding:12px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#6b7280;text-align:center;">${esc(item.state) || "-"}</td>
           <td style="padding:12px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#1f2937;text-align:center;">${item.quantity}</td>
           <td style="padding:12px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#1f2937;text-align:right;">$${Number(item.unit_price).toFixed(2)}</td>
@@ -554,6 +554,11 @@ export default function InvoiceDetail() {
                     <td className="p-3">
                       <div className="flex items-center gap-1.5">
                         <span>{item.description}</span>
+                        {item.llc_type && (
+                          <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-violet-300 text-violet-700 dark:text-violet-400 shrink-0">
+                            {item.llc_type === 'single-member' ? 'Single-Member LLC' : 'Multi-Member LLC'}
+                          </Badge>
+                        )}
                         {invoice.pkr_enabled && item.currency_tax && (
                           <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-emerald-300 text-emerald-700 dark:text-emerald-400 shrink-0">Tax</Badge>
                         )}

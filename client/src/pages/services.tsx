@@ -25,7 +25,7 @@ type ServiceForm = {
   state_fee: number; agent_fee: number; unique_address: number; vyke_number: number;
   service_charges: number; annual_report_fee: number; annual_report_deadline: string;
   state_tax_rate: string; federal_tax: string; additional_requirements: string;
-  annual_franchise_tax: number; notes: string; timeframe: string; includes: string[];
+  annual_franchise_tax: number; federal_tax_reminder: string; notes: string; timeframe: string; includes: string[];
 };
 
 const emptyForm: ServiceForm = {
@@ -33,7 +33,7 @@ const emptyForm: ServiceForm = {
   state_fee: 0, agent_fee: 0, unique_address: 0, vyke_number: 0,
   service_charges: 0, annual_report_fee: 0, annual_report_deadline: "",
   state_tax_rate: "", federal_tax: "", additional_requirements: "",
-  annual_franchise_tax: 0, notes: "", timeframe: "", includes: [],
+  annual_franchise_tax: 0, federal_tax_reminder: "", notes: "", timeframe: "", includes: [],
 };
 
 function ServiceFormFields({
@@ -89,6 +89,10 @@ function ServiceFormFields({
           <div className="grid grid-cols-2 gap-3">
             <div><Label className="text-xs">State Tax Rate</Label><Input value={form.state_tax_rate} onChange={(e) => setForm({ ...form, state_tax_rate: e.target.value })} /></div>
             <div><Label className="text-xs">Federal Tax</Label><Input value={form.federal_tax} onChange={(e) => setForm({ ...form, federal_tax: e.target.value })} /></div>
+          </div>
+          <div>
+            <Label className="text-xs">Federal Tax Reminder</Label>
+            <Input value={form.federal_tax_reminder} onChange={(e) => setForm({ ...form, federal_tax_reminder: e.target.value })} placeholder="e.g. April 15" />
           </div>
           <div><Label className="text-xs">Additional Requirements</Label><Input value={form.additional_requirements} onChange={(e) => setForm({ ...form, additional_requirements: e.target.value })} /></div>
         </>
@@ -498,6 +502,7 @@ export default function Services() {
       federal_tax: service.federal_tax,
       additional_requirements: service.additional_requirements,
       annual_franchise_tax: Number(service.annual_franchise_tax),
+      federal_tax_reminder: service.federal_tax_reminder || "",
       notes: service.notes || "",
       timeframe: service.timeframe || "",
       includes: service.includes || [],

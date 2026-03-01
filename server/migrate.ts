@@ -293,6 +293,38 @@ export async function runMigrations() {
       );
     `);
 
+    await client.query(`
+      ALTER TABLE services ADD COLUMN IF NOT EXISTS federal_tax_reminder TEXT DEFAULT '';
+      ALTER TABLE invoice_items ADD COLUMN IF NOT EXISTS llc_type TEXT DEFAULT '';
+
+      CREATE TABLE IF NOT EXISTS compliance_records (
+        id SERIAL PRIMARY KEY,
+        order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
+        customer_id INTEGER,
+        customer_name TEXT DEFAULT '',
+        company_name TEXT DEFAULT '',
+        service_name TEXT DEFAULT '',
+        service_category TEXT DEFAULT '',
+        state TEXT DEFAULT '',
+        llc_type TEXT DEFAULT '',
+        formation_date TEXT DEFAULT '',
+        annual_report_due TEXT DEFAULT '',
+        annual_report_status TEXT DEFAULT 'pending',
+        federal_tax_due TEXT DEFAULT '',
+        federal_tax_status TEXT DEFAULT 'pending',
+        federal_tax_reminder_date TEXT DEFAULT '',
+        reminder_count INTEGER DEFAULT 0,
+        last_reminder_sent TIMESTAMPTZ,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+    `);
+
+    await client.query(`
+      UPDATE services SET federal_tax_reminder = 'April 15'
+      WHERE (category LIKE '%LLC%' OR category LIKE '%C-Corp%')
+        AND (federal_tax_reminder IS NULL OR federal_tax_reminder = '');
+    `);
+
     console.log("All tables created successfully");
 
     const { rows } = await client.query("SELECT COUNT(*) as count FROM company_settings");

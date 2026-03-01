@@ -313,7 +313,7 @@ export default function OrderDetail() {
         <div className="flex items-center gap-3">
           <Link href="/orders"><Button variant="ghost" size="icon"><ArrowLeft className="h-4 w-4" /></Button></Link>
           <h1 className="text-2xl font-bold" data-testid="text-order-detail-number">{order.order_number}</h1>
-          <Badge variant={order.status === "completed" ? "default" : "secondary"}>{order.status}</Badge>
+          <Badge variant={order.status === "completed" ? "default" : "secondary"} className={order.status === "archived" ? "bg-slate-200 text-slate-600 border-slate-300" : ""}>{order.status}</Badge>
         </div>
         <Select value={order.status} onValueChange={(val) => updateMutation.mutate({ status: val })}>
           <SelectTrigger className="w-[160px]" data-testid="select-order-status-update"><SelectValue /></SelectTrigger>
@@ -322,6 +322,7 @@ export default function OrderDetail() {
             <SelectItem value="in-progress">In Progress</SelectItem>
             <SelectItem value="completed">Completed</SelectItem>
             <SelectItem value="cancelled">Cancelled</SelectItem>
+            <SelectItem value="archived">Archived</SelectItem>
           </SelectContent>
         </Select>
       </div>

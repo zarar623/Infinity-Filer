@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { Search, Eye, X, Filter } from "lucide-react";
+import { Search, Eye, X, Filter, Archive } from "lucide-react";
 import type { Order } from "@shared/schema";
 
 type OrderWithInvoice = Order & { invoice_status: string; all_services: string[] };
@@ -18,7 +18,11 @@ function OrderStatusBadge({ status }: { status: string }) {
     "in-progress": "outline",
     pending: "secondary",
     cancelled: "destructive",
+    archived: "secondary",
   };
+  if (status === "archived") {
+    return <Badge variant="secondary" className="bg-slate-200 text-slate-600 border-slate-300">{status}</Badge>;
+  }
   return <Badge variant={map[status] || "secondary"}>{status}</Badge>;
 }
 
@@ -45,6 +49,7 @@ export default function Orders() {
   const [referralFilter, setReferralFilter] = useState("all");
   const [serviceFilter, setServiceFilter] = useState("all");
   const [stateFilter, setStateFilter] = useState("all");
+  const [viewMode, setViewMode] = useState<"active" | "archived">("active");
 
   const { data: orders = [], isLoading } = useQuery<OrderWithInvoice[]>({ queryKey: ["/api/orders"] });
 
@@ -82,8 +87,13 @@ export default function Orders() {
     setStateFilter("all");
   };
 
+  const archivedCount = useMemo(() => orders.filter(o => o.status === "archived").length, [orders]);
+
   const filtered = useMemo(() => {
     return orders.filter(o => {
+      if (viewMode === "archived") return o.status === "archived";
+      if (o.status === "archived") return false;
+
       const s = search.toLowerCase();
       const allSvcText = (o.all_services || []).join(" ").toLowerCase();
       const matchesSearch = !s || 
@@ -104,105 +114,127 @@ export default function Orders() {
       const matchesState = stateFilter === "all" || o.state === stateFilter;
       return matchesSearch && matchesOrderStatus && matchesInvoiceStatus && matchesReferral && matchesService && matchesState;
     });
-  }, [orders, search, orderStatus, invoiceStatus, referralFilter, serviceFilter, stateFilter]);
+  }, [orders, search, orderStatus, invoiceStatus, referralFilter, serviceFilter, stateFilter, viewMode]);
 
   return (
     <div className="p-6 space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold" data-testid="text-orders-title">Orders</h1>
-        {activeFilterCount > 0 && (
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-bold" data-testid="text-orders-title">Orders</h1>
+          <div className="flex rounded-lg border overflow-hidden">
+            <button
+              onClick={() => setViewMode("active")}
+              className={`px-3 py-1.5 text-sm font-medium transition-colors ${viewMode === "active" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:bg-accent"}`}
+            >
+              Active
+            </button>
+            <button
+              onClick={() => setViewMode("archived")}
+              className={`px-3 py-1.5 text-sm font-medium transition-colors flex items-center gap-1.5 ${viewMode === "archived" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:bg-accent"}`}
+            >
+              <Archive className="h-3.5 w-3.5" />
+              Archived{archivedCount > 0 ? ` (${archivedCount})` : ""}
+            </button>
+          </div>
+        </div>
+        {activeFilterCount > 0 && viewMode === "active" && (
           <Button variant="ghost" size="sm" onClick={clearFilters} className="text-muted-foreground">
             <X className="h-4 w-4 mr-1" /> Clear {activeFilterCount} filter{activeFilterCount > 1 ? "s" : ""}
           </Button>
         )}
       </div>
 
-      <div className="space-y-3">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            className="pl-10"
-            placeholder="Search by order#, invoice#, name, company, service, state, referral..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
+      {viewMode === "active" && (
+        <div className="space-y-3">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              className="pl-10"
+              placeholder="Search by order#, invoice#, name, company, service, state, referral..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <Filter className="h-4 w-4 text-muted-foreground" />
+          <div className="flex items-center gap-2 flex-wrap">
+            <Filter className="h-4 w-4 text-muted-foreground" />
 
-          <Select value={orderStatus} onValueChange={setOrderStatus}>
-            <SelectTrigger className="w-[155px] h-9 text-sm">
-              <SelectValue placeholder="Order Status" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Order Status</SelectItem>
-              <SelectItem value="pending">Pending</SelectItem>
-              <SelectItem value="in-progress">In Progress</SelectItem>
-              <SelectItem value="completed">Completed</SelectItem>
-              <SelectItem value="cancelled">Cancelled</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Select value={invoiceStatus} onValueChange={setInvoiceStatus}>
-            <SelectTrigger className="w-[165px] h-9 text-sm">
-              <SelectValue placeholder="Invoice Status" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Invoice Status</SelectItem>
-              <SelectItem value="paid">Paid</SelectItem>
-              <SelectItem value="pending">Pending</SelectItem>
-              <SelectItem value="overdue">Overdue</SelectItem>
-              <SelectItem value="cancelled">Cancelled</SelectItem>
-            </SelectContent>
-          </Select>
-
-          {referrals.length > 0 && (
-            <Select value={referralFilter} onValueChange={setReferralFilter}>
+            <Select value={orderStatus} onValueChange={setOrderStatus}>
               <SelectTrigger className="w-[155px] h-9 text-sm">
-                <SelectValue placeholder="Referral" />
+                <SelectValue placeholder="Order Status" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Referrals</SelectItem>
-                {referrals.map(r => (
-                  <SelectItem key={r} value={r}>{r}</SelectItem>
-                ))}
+                <SelectItem value="all">All Order Status</SelectItem>
+                <SelectItem value="pending">Pending</SelectItem>
+                <SelectItem value="in-progress">In Progress</SelectItem>
+                <SelectItem value="completed">Completed</SelectItem>
+                <SelectItem value="cancelled">Cancelled</SelectItem>
               </SelectContent>
             </Select>
-          )}
 
-          {services.length > 1 && (
-            <Select value={serviceFilter} onValueChange={setServiceFilter}>
-              <SelectTrigger className="w-[180px] h-9 text-sm">
-                <SelectValue placeholder="Service" />
+            <Select value={invoiceStatus} onValueChange={setInvoiceStatus}>
+              <SelectTrigger className="w-[165px] h-9 text-sm">
+                <SelectValue placeholder="Invoice Status" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Services</SelectItem>
-                {services.map(s => (
-                  <SelectItem key={s} value={s}>{s.length > 30 ? s.slice(0, 30) + "..." : s}</SelectItem>
-                ))}
+                <SelectItem value="all">All Invoice Status</SelectItem>
+                <SelectItem value="paid">Paid</SelectItem>
+                <SelectItem value="pending">Pending</SelectItem>
+                <SelectItem value="overdue">Overdue</SelectItem>
+                <SelectItem value="cancelled">Cancelled</SelectItem>
               </SelectContent>
             </Select>
-          )}
 
-          {states.length > 0 && (
-            <Select value={stateFilter} onValueChange={setStateFilter}>
-              <SelectTrigger className="w-[150px] h-9 text-sm">
-                <SelectValue placeholder="State" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All States</SelectItem>
-                {states.map(s => (
-                  <SelectItem key={s} value={s}>{s}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
+            {referrals.length > 0 && (
+              <Select value={referralFilter} onValueChange={setReferralFilter}>
+                <SelectTrigger className="w-[155px] h-9 text-sm">
+                  <SelectValue placeholder="Referral" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Referrals</SelectItem>
+                  {referrals.map(r => (
+                    <SelectItem key={r} value={r}>{r}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+
+            {services.length > 1 && (
+              <Select value={serviceFilter} onValueChange={setServiceFilter}>
+                <SelectTrigger className="w-[180px] h-9 text-sm">
+                  <SelectValue placeholder="Service" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Services</SelectItem>
+                  {services.map(s => (
+                    <SelectItem key={s} value={s}>{s.length > 30 ? s.slice(0, 30) + "..." : s}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+
+            {states.length > 0 && (
+              <Select value={stateFilter} onValueChange={setStateFilter}>
+                <SelectTrigger className="w-[150px] h-9 text-sm">
+                  <SelectValue placeholder="State" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All States</SelectItem>
+                  {states.map(s => (
+                    <SelectItem key={s} value={s}>{s}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="text-xs text-muted-foreground">
-        Showing {filtered.length} of {orders.length} order{orders.length !== 1 ? "s" : ""}
+        {viewMode === "archived"
+          ? `${filtered.length} archived order${filtered.length !== 1 ? "s" : ""}`
+          : `Showing ${filtered.length} of ${orders.length - archivedCount} order${(orders.length - archivedCount) !== 1 ? "s" : ""}`
+        }
       </div>
 
       {isLoading ? (

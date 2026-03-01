@@ -16,7 +16,7 @@ import {
   Upload, CloudOff, Cloud, Eye, Pencil, CheckCircle2, Clock,
   MessageSquare, Paperclip, ChevronDown, ChevronUp, X
 } from "lucide-react";
-import type { Order, OrderNote, OrderDocument, Invoice, InvoiceItem, Customer, IncludeMeta } from "@shared/schema";
+import type { Order, OrderNote, OrderDocument, Invoice, InvoiceItem, InvoicePayment, Customer, IncludeMeta } from "@shared/schema";
 import CustomerFormFields from "@/components/customer-form-fields";
 
 interface IncludeFile {
@@ -69,6 +69,10 @@ export default function OrderDetail() {
   });
   const { data: invoiceItems = [] } = useQuery<InvoiceItem[]>({
     queryKey: [`/api/invoices/${order?.invoice_id}/items`],
+    enabled: !!order?.invoice_id,
+  });
+  const { data: invoicePayments = [] } = useQuery<InvoicePayment[]>({
+    queryKey: [`/api/invoices/${order?.invoice_id}/payments`],
     enabled: !!order?.invoice_id,
   });
   const { data: customer } = useQuery<Customer>({
@@ -492,34 +496,138 @@ export default function OrderDetail() {
             </Card>
           )}
 
-          {invoice && (
+          {invoice && (() => {
+            const amountPaid = Number(invoice.amount_paid || 0);
+            const totalDue = Number(invoice.total);
+            const remaining = Math.max(0, totalDue - amountPaid);
+            const paidPct = totalDue > 0 ? Math.min((amountPaid / totalDue) * 100, 100) : 0;
+
+            const paymentsByService: Record<string, number> = {};
+            invoicePayments.forEach(p => {
+              const key = (p.service_description || "").toLowerCase().trim();
+              if (key) paymentsByService[key] = (paymentsByService[key] || 0) + Number(p.amount_usd);
+            });
+
+            const isServicePaid = (desc: string, total: number) => {
+              const key = desc.toLowerCase().trim();
+              const paid = paymentsByService[key] || 0;
+              if (paid >= total) return "paid";
+              if (paid > 0) return "partial";
+              return "unpaid";
+            };
+
+            const getServicePaidAmount = (desc: string) => {
+              const key = desc.toLowerCase().trim();
+              return paymentsByService[key] || 0;
+            };
+
+            return (
             <Card>
-              <CardHeader><CardTitle className="text-lg flex items-center gap-2"><FileText className="h-4 w-4" />Invoice Details</CardTitle></CardHeader>
-              <CardContent>
+              <CardHeader>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <CardTitle className="text-lg flex items-center gap-2"><FileText className="h-4 w-4" />Invoice Details</CardTitle>
+                  <div className="flex items-center gap-2">
+                    <Badge
+                      variant={invoice.status === "paid" ? "default" : invoice.status === "partial-paid" ? "default" : invoice.status === "overdue" ? "destructive" : "secondary"}
+                      className={invoice.status === "partial-paid" ? "bg-blue-100 text-blue-800 border-blue-200" : ""}
+                    >
+                      {invoice.status}
+                    </Badge>
+                    <Link href={`/invoices/${order.invoice_id}`}>
+                      <Button variant="outline" size="sm" className="h-7 text-xs gap-1"><Eye className="h-3 w-3" />View Invoice</Button>
+                    </Link>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {amountPaid > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-muted-foreground">Payment Progress</span>
+                      <span className="font-medium">{paidPct.toFixed(0)}% paid</span>
+                    </div>
+                    <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${paidPct >= 100 ? "bg-emerald-500" : "bg-blue-500"}`}
+                        style={{ width: `${paidPct}%` }}
+                      />
+                    </div>
+                    <div className="flex justify-between text-xs">
+                      <span className="text-emerald-600 font-medium">Paid: ${amountPaid.toFixed(2)}</span>
+                      {remaining > 0 && <span className="text-red-600 font-medium">Remaining: ${remaining.toFixed(2)}</span>}
+                    </div>
+                  </div>
+                )}
+
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="border-b"><th className="text-left p-2">Description</th><th className="text-left p-2">State</th><th className="text-right p-2">Qty</th><th className="text-right p-2">Price</th><th className="text-right p-2">Total</th></tr>
+                      <tr className="border-b">
+                        <th className="text-left p-2">Description</th>
+                        <th className="text-left p-2">State</th>
+                        <th className="text-right p-2">Qty</th>
+                        <th className="text-right p-2">Price</th>
+                        <th className="text-right p-2">Total</th>
+                        <th className="text-center p-2">Status</th>
+                      </tr>
                     </thead>
                     <tbody>
-                      {invoiceItems.map(item => (
-                        <tr key={item.id} className="border-b">
-                          <td className="p-2">{item.description}</td><td className="p-2">{item.state}</td><td className="p-2 text-right">{item.quantity}</td><td className="p-2 text-right">${Number(item.unit_price).toFixed(2)}</td><td className="p-2 text-right">${Number(item.total).toFixed(2)}</td>
-                        </tr>
-                      ))}
+                      {invoiceItems.map(item => {
+                        const itemTotal = Number(item.total);
+                        const status = invoice.status === "paid" ? "paid" : isServicePaid(item.description, itemTotal);
+                        const paidAmt = invoice.status === "paid" ? itemTotal : getServicePaidAmount(item.description);
+                        return (
+                          <tr key={item.id} className={`border-b ${status === "paid" ? "bg-emerald-50" : status === "partial" ? "bg-blue-50" : ""}`}>
+                            <td className="p-2">
+                              <span className={status === "paid" ? "text-emerald-800" : ""}>{item.description}</span>
+                            </td>
+                            <td className="p-2 text-muted-foreground">{item.state || "-"}</td>
+                            <td className="p-2 text-right">{item.quantity}</td>
+                            <td className="p-2 text-right">${Number(item.unit_price).toFixed(2)}</td>
+                            <td className="p-2 text-right font-medium">${itemTotal.toFixed(2)}</td>
+                            <td className="p-2 text-center">
+                              {status === "paid" ? (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200">
+                                  <CheckCircle2 className="h-3 w-3" />Paid
+                                </span>
+                              ) : status === "partial" ? (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 border border-blue-200">
+                                  ${paidAmt.toFixed(2)}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 border border-orange-200">
+                                  <Clock className="h-3 w-3" />Unpaid
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
-                <div className="flex justify-end mt-3">
-                  <div className="space-y-1">
-                    <p className="text-sm">Subtotal: ${Number(invoice.subtotal).toFixed(2)}</p>
-                    {Number(invoice.discount_amount) > 0 && <p className="text-sm text-green-600">Discount: -${Number(invoice.discount_amount).toFixed(2)}</p>}
-                    <p className="text-lg font-bold">Total: ${Number(invoice.total).toFixed(2)}</p>
+
+                <div className="flex justify-end">
+                  <div className="space-y-1 text-right min-w-[180px]">
+                    <p className="text-sm text-muted-foreground">Subtotal: ${Number(invoice.subtotal).toFixed(2)}</p>
+                    {Number(invoice.discount_amount) > 0 && (
+                      <p className="text-sm text-green-600">Discount: -${Number(invoice.discount_amount).toFixed(2)}</p>
+                    )}
+                    <div className="border-t pt-1 mt-1">
+                      <p className="text-lg font-bold">Total: ${totalDue.toFixed(2)}</p>
+                    </div>
+                    {amountPaid > 0 && (
+                      <>
+                        <p className="text-sm text-emerald-600">Paid: ${amountPaid.toFixed(2)}</p>
+                        {remaining > 0 && <p className="text-sm font-semibold text-red-600">Due: ${remaining.toFixed(2)}</p>}
+                      </>
+                    )}
                   </div>
                 </div>
               </CardContent>
             </Card>
-          )}
+            );
+          })()}
 
           <Card>
             <CardHeader>

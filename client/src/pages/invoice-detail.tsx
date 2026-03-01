@@ -423,7 +423,7 @@ export default function InvoiceDetail() {
         <div className="flex items-center gap-3">
           <Link href="/invoices"><Button variant="ghost" size="icon"><ArrowLeft className="h-4 w-4" /></Button></Link>
           <h1 className="text-2xl font-bold" data-testid="text-invoice-detail-number">{invoice.invoice_number}</h1>
-          <Badge variant={invoice.status === "paid" ? "default" : invoice.status === "partial-paid" ? "outline" : "secondary"}>{invoice.status}</Badge>
+          <Badge variant={invoice.status === "paid" ? "default" : invoice.status === "partial-paid" ? "default" : "secondary"} className={invoice.status === "partial-paid" ? "bg-blue-100 text-blue-800 border-blue-200" : ""}>{invoice.status}</Badge>
         </div>
         <div className="flex items-center gap-2">
           <Select value={invoice.status} onValueChange={(val) => updateMutation.mutate(val)}>

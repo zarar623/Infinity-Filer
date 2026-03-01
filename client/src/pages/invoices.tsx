@@ -27,9 +27,13 @@ export default function Invoices() {
   const statusColors: Record<string, string> = {
     paid: "default",
     pending: "secondary",
-    "partial-paid": "outline",
+    "partial-paid": "default",
     overdue: "destructive",
     cancelled: "secondary",
+  };
+
+  const statusCustomStyles: Record<string, string> = {
+    "partial-paid": "bg-blue-100 text-blue-800 border-blue-200 hover:bg-blue-100",
   };
 
   return (
@@ -75,7 +79,7 @@ export default function Invoices() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="font-semibold text-sm" data-testid={`text-invoice-number-${invoice.id}`}>{invoice.invoice_number}</h3>
-                        <Badge variant={(statusColors[invoice.status] || "secondary") as any}>{invoice.status}</Badge>
+                        <Badge variant={(statusColors[invoice.status] || "secondary") as any} className={statusCustomStyles[invoice.status] || ""}>{invoice.status}</Badge>
                       </div>
                       <p className="text-sm text-muted-foreground">{invoice.company_name} - {invoice.customer_name}</p>
                       <p className="text-xs text-muted-foreground">Order: {invoice.order_number} | {new Date(invoice.created_at).toLocaleDateString()}</p>

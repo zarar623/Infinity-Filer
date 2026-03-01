@@ -94,6 +94,12 @@ npm run start     # Run production build
 npm run db:push   # Push schema changes to Supabase
 ```
 
+## Filtering
+- **Orders page**: Filters by order status, invoice status, referral, service, category, and state
+- **Invoices page**: Filters by status and category
+- Categories are derived from invoice_items → services (the `category` field on each service)
+- Both APIs (`/api/orders`, `/api/invoices`) return `all_categories: string[]` per record
+
 ## Deployment
 
 - Target: Autoscale

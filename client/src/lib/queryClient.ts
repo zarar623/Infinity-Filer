@@ -48,7 +48,8 @@ export const queryClient = new QueryClient({
       refetchInterval: false,
       refetchOnWindowFocus: false,
       staleTime: 30000,
-      retry: false,
+      retry: 2,
+      retryDelay: 1000,
     },
     mutations: {
       retry: false,

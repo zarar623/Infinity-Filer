@@ -28,7 +28,7 @@ export interface IStorage {
   updateBundle(id: number, data: Partial<BundlePackage>, items: Partial<BundleItem>[]): Promise<BundlePackage>;
   deleteBundle(id: number): Promise<void>;
 
-  getInvoices(): Promise<Invoice[]>;
+  getInvoices(): Promise<any[]>;
   getInvoice(id: number): Promise<Invoice | null>;
   createInvoice(data: InsertInvoice, items: Partial<InvoiceItem>[]): Promise<Invoice>;
   updateInvoice(id: number, data: Partial<Invoice>): Promise<Invoice | null>;
@@ -197,10 +197,44 @@ export class SupabaseStorage implements IStorage {
     await supabase.from("bundle_packages").delete().eq("id", id);
   }
 
-  async getInvoices(): Promise<Invoice[]> {
+  async getInvoices(): Promise<any[]> {
     const { data, error } = await supabase.from("invoices").select("*").order("created_at", { ascending: false });
     if (error) throw error;
-    return data || [];
+    if (!data || data.length === 0) return [];
+
+    const invoiceIds = data.map(inv => inv.id);
+    let invoiceCategoriesMap: Record<number, string[]> = {};
+    const { data: items } = await supabase
+      .from("invoice_items")
+      .select("invoice_id, service_id")
+      .in("invoice_id", invoiceIds);
+    if (items) {
+      const serviceIds = [...new Set(items.map((i: any) => i.service_id).filter(Boolean))];
+      let serviceCategories: Record<number, string> = {};
+      if (serviceIds.length > 0) {
+        const { data: services } = await supabase
+          .from("services")
+          .select("id, category")
+          .in("id", serviceIds);
+        if (services) {
+          serviceCategories = Object.fromEntries(services.map((s: any) => [s.id, s.category]));
+        }
+      }
+      for (const item of items) {
+        if (item.service_id && serviceCategories[item.service_id]) {
+          if (!invoiceCategoriesMap[item.invoice_id]) invoiceCategoriesMap[item.invoice_id] = [];
+          const cat = serviceCategories[item.service_id];
+          if (!invoiceCategoriesMap[item.invoice_id].includes(cat)) {
+            invoiceCategoriesMap[item.invoice_id].push(cat);
+          }
+        }
+      }
+    }
+
+    return data.map(inv => ({
+      ...inv,
+      all_categories: invoiceCategoriesMap[inv.id] || [],
+    }));
   }
 
   async getInvoice(id: number): Promise<Invoice | null> {
@@ -276,6 +310,7 @@ export class SupabaseStorage implements IStorage {
     const invoiceIds = [...new Set(orders.map(o => o.invoice_id).filter(Boolean))];
     let invoiceMap: Record<number, string> = {};
     let invoiceItemsMap: Record<number, string[]> = {};
+    let invoiceCategoriesMap: Record<number, string[]> = {};
     if (invoiceIds.length > 0) {
       const { data: invoices } = await supabase
         .from("invoices")
@@ -286,12 +321,30 @@ export class SupabaseStorage implements IStorage {
       }
       const { data: items } = await supabase
         .from("invoice_items")
-        .select("invoice_id, description")
+        .select("invoice_id, description, service_id")
         .in("invoice_id", invoiceIds);
       if (items) {
+        const serviceIds = [...new Set(items.map((i: any) => i.service_id).filter(Boolean))];
+        let serviceCategories: Record<number, string> = {};
+        if (serviceIds.length > 0) {
+          const { data: services } = await supabase
+            .from("services")
+            .select("id, category")
+            .in("id", serviceIds);
+          if (services) {
+            serviceCategories = Object.fromEntries(services.map((s: any) => [s.id, s.category]));
+          }
+        }
         for (const item of items) {
           if (!invoiceItemsMap[item.invoice_id]) invoiceItemsMap[item.invoice_id] = [];
           if (item.description) invoiceItemsMap[item.invoice_id].push(item.description);
+          if (item.service_id && serviceCategories[item.service_id]) {
+            if (!invoiceCategoriesMap[item.invoice_id]) invoiceCategoriesMap[item.invoice_id] = [];
+            const cat = serviceCategories[item.service_id];
+            if (!invoiceCategoriesMap[item.invoice_id].includes(cat)) {
+              invoiceCategoriesMap[item.invoice_id].push(cat);
+            }
+          }
         }
       }
     }
@@ -300,6 +353,7 @@ export class SupabaseStorage implements IStorage {
       ...order,
       invoice_status: invoiceMap[order.invoice_id] || "unknown",
       all_services: invoiceItemsMap[order.invoice_id] || (order.service_type ? [order.service_type] : []),
+      all_categories: invoiceCategoriesMap[order.invoice_id] || [],
     }));
   }
 

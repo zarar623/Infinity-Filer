@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Search, Eye, X, Filter, Archive } from "lucide-react";
 import type { Order } from "@shared/schema";
 
-type OrderWithInvoice = Order & { invoice_status: string; all_services: string[] };
+type OrderWithInvoice = Order & { invoice_status: string; all_services: string[]; all_categories: string[] };
 
 function OrderStatusBadge({ status }: { status: string }) {
   const map: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
@@ -50,6 +50,7 @@ export default function Orders() {
   const [referralFilter, setReferralFilter] = useState("all");
   const [serviceFilter, setServiceFilter] = useState("all");
   const [stateFilter, setStateFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
   const [viewMode, setViewMode] = useState<"active" | "archived">("active");
 
   const { data: orders = [], isLoading } = useQuery<OrderWithInvoice[]>({ queryKey: ["/api/orders"] });
@@ -76,7 +77,17 @@ export default function Orders() {
     return Array.from(set).sort();
   }, [orders]);
 
-  const activeFilterCount = [orderStatus, invoiceStatus, referralFilter, serviceFilter, stateFilter]
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    orders.forEach(o => {
+      if (o.all_categories && o.all_categories.length > 0) {
+        o.all_categories.forEach(c => set.add(c));
+      }
+    });
+    return Array.from(set).sort();
+  }, [orders]);
+
+  const activeFilterCount = [orderStatus, invoiceStatus, referralFilter, serviceFilter, stateFilter, categoryFilter]
     .filter(f => f !== "all").length + (search ? 1 : 0);
 
   const clearFilters = () => {
@@ -86,6 +97,7 @@ export default function Orders() {
     setReferralFilter("all");
     setServiceFilter("all");
     setStateFilter("all");
+    setCategoryFilter("all");
   };
 
   const archivedCount = useMemo(() => orders.filter(o => o.status === "archived").length, [orders]);
@@ -113,9 +125,11 @@ export default function Orders() {
         (o.all_services && o.all_services.includes(serviceFilter)) ||
         o.service_type === serviceFilter;
       const matchesState = stateFilter === "all" || o.state === stateFilter;
-      return matchesSearch && matchesOrderStatus && matchesInvoiceStatus && matchesReferral && matchesService && matchesState;
+      const matchesCategory = categoryFilter === "all" ||
+        (o.all_categories && o.all_categories.includes(categoryFilter));
+      return matchesSearch && matchesOrderStatus && matchesInvoiceStatus && matchesReferral && matchesService && matchesState && matchesCategory;
     });
-  }, [orders, search, orderStatus, invoiceStatus, referralFilter, serviceFilter, stateFilter, viewMode]);
+  }, [orders, search, orderStatus, invoiceStatus, referralFilter, serviceFilter, stateFilter, categoryFilter, viewMode]);
 
   return (
     <div className="p-6 space-y-4">
@@ -209,6 +223,20 @@ export default function Orders() {
                   <SelectItem value="all">All Services</SelectItem>
                   {services.map(s => (
                     <SelectItem key={s} value={s}>{s.length > 30 ? s.slice(0, 30) + "..." : s}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+
+            {categories.length > 0 && (
+              <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+                <SelectTrigger className="w-[165px] h-9 text-sm">
+                  <SelectValue placeholder="Category" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Categories</SelectItem>
+                  {categories.map(c => (
+                    <SelectItem key={c} value={c}>{c}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>

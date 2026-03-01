@@ -10,13 +10,26 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Plus, Search, Eye, Archive } from "lucide-react";
 import type { Invoice } from "@shared/schema";
 
+type InvoiceWithCategories = Invoice & { all_categories: string[] };
+
 export default function Invoices() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
   const [viewMode, setViewMode] = useState<"active" | "archived">("active");
-  const { data: invoices = [], isLoading } = useQuery<Invoice[]>({ queryKey: ["/api/invoices"] });
+  const { data: invoices = [], isLoading } = useQuery<InvoiceWithCategories[]>({ queryKey: ["/api/invoices"] });
 
   const archivedCount = useMemo(() => invoices.filter(inv => inv.status === "archived").length, [invoices]);
+
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    invoices.forEach(inv => {
+      if (inv.all_categories && inv.all_categories.length > 0) {
+        inv.all_categories.forEach(c => set.add(c));
+      }
+    });
+    return Array.from(set).sort();
+  }, [invoices]);
 
   const filtered = useMemo(() => {
     return invoices.filter(inv => {
@@ -28,9 +41,11 @@ export default function Invoices() {
         inv.company_name.toLowerCase().includes(search.toLowerCase()) ||
         inv.order_number.toLowerCase().includes(search.toLowerCase());
       const matchesStatus = statusFilter === "all" || inv.status === statusFilter;
-      return matchesSearch && matchesStatus;
+      const matchesCategory = categoryFilter === "all" ||
+        (inv.all_categories && inv.all_categories.includes(categoryFilter));
+      return matchesSearch && matchesStatus && matchesCategory;
     });
-  }, [invoices, search, statusFilter, viewMode]);
+  }, [invoices, search, statusFilter, categoryFilter, viewMode]);
 
   const statusColors: Record<string, string> = {
     paid: "default",
@@ -91,6 +106,20 @@ export default function Invoices() {
               <SelectItem value="cancelled">Cancelled</SelectItem>
             </SelectContent>
           </Select>
+
+          {categories.length > 0 && (
+            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+              <SelectTrigger className="w-[165px]">
+                <SelectValue placeholder="Category" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Categories</SelectItem>
+                {categories.map(c => (
+                  <SelectItem key={c} value={c}>{c}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </div>
       )}
 

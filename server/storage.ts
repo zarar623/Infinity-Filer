@@ -73,6 +73,7 @@ export interface IStorage {
   createComplianceRecord(data: Partial<ComplianceRecord>): Promise<ComplianceRecord>;
   updateComplianceRecord(id: number, data: Partial<ComplianceRecord>): Promise<ComplianceRecord>;
   getComplianceRecordsByOrder(orderId: number): Promise<ComplianceRecord[]>;
+  deleteComplianceRecord(id: number): Promise<void>;
 
   getDashboardStats(): Promise<any>;
   markOverdueInvoices(): Promise<number>;
@@ -729,6 +730,11 @@ export class SupabaseStorage implements IStorage {
     return data || [];
   }
 
+  async deleteComplianceRecord(id: number): Promise<void> {
+    const { error } = await supabase.from("compliance_records").delete().eq("id", id);
+    if (error) throw error;
+  }
+
   async generateComplianceReminders(): Promise<number> {
     const { data: records, error } = await supabase
       .from("compliance_records")
@@ -737,7 +743,6 @@ export class SupabaseStorage implements IStorage {
     if (!records || records.length === 0) return 0;
 
     const now = new Date();
-    const twoMonthsLater = new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000);
     let remindersCreated = 0;
 
     const { data: existingReminders } = await supabase
@@ -745,77 +750,98 @@ export class SupabaseStorage implements IStorage {
       .select("*")
       .in("type", ["annual_report", "federal_tax"]);
 
-    const reminderMap = new Map<string, number>();
+    const existingKeys = new Set<string>();
     if (existingReminders) {
       for (const r of existingReminders) {
-        const svcName = (r.description || "").replace(/.*Service: /, "").trim();
-        const key = `${r.type}-${r.order_id || ""}-${r.company_name || ""}-${r.state || ""}-${svcName}`;
-        reminderMap.set(key, (reminderMap.get(key) || 0) + 1);
+        existingKeys.add(`${r.type}-${r.order_id}-${r.due_date}-${r.title}`);
       }
     }
 
     for (const record of records) {
+      const reminderSchedules = [
+        { label: "2 months before", daysBeforeDue: 60 },
+        { label: "1 month before", daysBeforeDue: 30 },
+        { label: "2 weeks before", daysBeforeDue: 14 },
+      ];
+
       if (record.annual_report_status === "pending" && record.annual_report_due) {
         const dueDate = new Date(record.annual_report_due);
-        if (!isNaN(dueDate.getTime()) && dueDate >= now && dueDate <= twoMonthsLater) {
-          const key = `annual_report-${record.order_id}-${record.company_name}-${record.state}-${record.service_name}`;
-          const existingCount = reminderMap.get(key) || 0;
-          if (existingCount < 3) {
-            await this.createReminder({
-              customer_id: record.customer_id,
-              customer_name: record.customer_name,
-              company_name: record.company_name,
-              order_id: record.order_id,
-              type: "annual_report",
-              title: `Annual Report Due - ${record.company_name}`,
-              description: `Annual report for ${record.company_name} (${record.state}) is due on ${record.annual_report_due}. Service: ${record.service_name}`,
-              due_date: record.annual_report_due,
-              state: record.state,
-              entity_type: record.service_category,
-              status: "pending",
-            });
-            reminderMap.set(key, existingCount + 1);
-            await supabase
-              .from("compliance_records")
-              .update({
-                reminder_count: (record.reminder_count || 0) + 1,
-                last_reminder_sent: new Date().toISOString(),
-              })
-              .eq("id", record.id);
-            remindersCreated++;
-          }
+        if (isNaN(dueDate.getTime())) continue;
+
+        for (const schedule of reminderSchedules) {
+          const reminderDate = new Date(dueDate.getTime() - schedule.daysBeforeDue * 24 * 60 * 60 * 1000);
+          if (reminderDate > now) continue;
+
+          const title = `Annual Report Due ${schedule.label} - ${record.company_name}`;
+          const uniqueKey = `annual_report-${record.order_id}-${record.annual_report_due}-${title}`;
+          if (existingKeys.has(uniqueKey)) continue;
+
+          const llcLabel = record.llc_type === "single-member" ? "Single-Member LLC" : record.llc_type === "multi-member" ? "Multi-Member LLC" : record.service_category;
+          await this.createReminder({
+            customer_id: record.customer_id,
+            customer_name: record.customer_name,
+            company_name: record.company_name,
+            order_id: record.order_id,
+            type: "annual_report",
+            title,
+            description: `Annual report for ${record.company_name} (${record.state}, ${llcLabel}) is due on ${record.annual_report_due}. Formation: ${record.formation_date}. Service: ${record.service_name}`,
+            due_date: record.annual_report_due,
+            state: record.state,
+            entity_type: record.service_category,
+            status: "pending",
+          });
+          existingKeys.add(uniqueKey);
+          remindersCreated++;
+
+          await supabase
+            .from("compliance_records")
+            .update({
+              reminder_count: (record.reminder_count || 0) + 1,
+              last_reminder_sent: new Date().toISOString(),
+            })
+            .eq("id", record.id);
+          record.reminder_count = (record.reminder_count || 0) + 1;
         }
       }
 
       if (record.federal_tax_status === "pending" && record.federal_tax_due) {
         const dueDate = new Date(record.federal_tax_due);
-        if (!isNaN(dueDate.getTime()) && dueDate >= now && dueDate <= twoMonthsLater) {
-          const key = `federal_tax-${record.order_id}-${record.company_name}-${record.state}-${record.service_name}`;
-          const existingCount = reminderMap.get(key) || 0;
-          if (existingCount < 3) {
-            await this.createReminder({
-              customer_id: record.customer_id,
-              customer_name: record.customer_name,
-              company_name: record.company_name,
-              order_id: record.order_id,
-              type: "federal_tax",
-              title: `Federal Tax Due - ${record.company_name}`,
-              description: `Federal tax for ${record.company_name} (${record.state}, ${record.llc_type || record.service_category}) is due on ${record.federal_tax_due}. Service: ${record.service_name}`,
-              due_date: record.federal_tax_due,
-              state: record.state,
-              entity_type: record.service_category,
-              status: "pending",
-            });
-            reminderMap.set(key, existingCount + 1);
-            await supabase
-              .from("compliance_records")
-              .update({
-                reminder_count: (record.reminder_count || 0) + 1,
-                last_reminder_sent: new Date().toISOString(),
-              })
-              .eq("id", record.id);
-            remindersCreated++;
-          }
+        if (isNaN(dueDate.getTime())) continue;
+
+        for (const schedule of reminderSchedules) {
+          const reminderDate = new Date(dueDate.getTime() - schedule.daysBeforeDue * 24 * 60 * 60 * 1000);
+          if (reminderDate > now) continue;
+
+          const llcLabel = record.llc_type === "single-member" ? "Single-Member LLC" : record.llc_type === "multi-member" ? "Multi-Member LLC (Partnership)" : record.service_category;
+          const taxDeadline = record.llc_type === "multi-member" ? "March 15" : "April 15";
+          const title = `Federal Tax Due ${schedule.label} - ${record.company_name}`;
+          const uniqueKey = `federal_tax-${record.order_id}-${record.federal_tax_due}-${title}`;
+          if (existingKeys.has(uniqueKey)) continue;
+
+          await this.createReminder({
+            customer_id: record.customer_id,
+            customer_name: record.customer_name,
+            company_name: record.company_name,
+            order_id: record.order_id,
+            type: "federal_tax",
+            title,
+            description: `Federal tax filing for ${record.company_name} (${record.state}, ${llcLabel}) is due on ${taxDeadline}. Due date: ${record.federal_tax_due}. Formation: ${record.formation_date}. Service: ${record.service_name}`,
+            due_date: record.federal_tax_due,
+            state: record.state,
+            entity_type: record.service_category,
+            status: "pending",
+          });
+          existingKeys.add(uniqueKey);
+          remindersCreated++;
+
+          await supabase
+            .from("compliance_records")
+            .update({
+              reminder_count: (record.reminder_count || 0) + 1,
+              last_reminder_sent: new Date().toISOString(),
+            })
+            .eq("id", record.id);
+          record.reminder_count = (record.reminder_count || 0) + 1;
         }
       }
     }
@@ -853,14 +879,31 @@ export class SupabaseStorage implements IStorage {
         if (item.description === entry.service_name || item.description === entry.label) return true;
         if (item.service_id && servicesMap[item.service_id]) {
           const svc = servicesMap[item.service_id];
-          return svc.name === entry.service_name;
+          if (svc.name === entry.service_name) return true;
+          if (entry.label && svc.name.includes(entry.label.split(" (")[0])) return true;
         }
+        if (item.description && entry.service_name && item.description.includes(entry.service_name.split(" (")[0])) return true;
         return false;
       });
 
       let service: any = null;
       if (matchingItem?.service_id && servicesMap[matchingItem.service_id]) {
         service = servicesMap[matchingItem.service_id];
+      }
+
+      if (!service) {
+        for (const item of invoiceItems) {
+          if (item.service_id && servicesMap[item.service_id]) {
+            const svc = servicesMap[item.service_id];
+            const cat = svc.category?.toLowerCase() || "";
+            if ((cat.includes("llc") || cat.includes("corp")) && cat.includes("formation")) {
+              if (svc.state === entry.state || !entry.state) {
+                service = svc;
+                break;
+              }
+            }
+          }
+        }
       }
 
       const serviceCategory = service?.category || "";
@@ -905,6 +948,12 @@ export class SupabaseStorage implements IStorage {
           reminder_count: 0,
         });
       }
+    }
+
+    try {
+      await this.generateComplianceReminders();
+    } catch (e) {
+      console.log("Auto-generate reminders note:", (e as Error).message);
     }
   }
 }
@@ -975,14 +1024,18 @@ export function calculateFederalTaxDue(formationDate: string, category: string, 
   const currentYear = now.getFullYear();
   const formationYear = fd.getFullYear();
 
+  const isPartnership = llcType === "multi-member";
+  const deadlineMonth = isPartnership ? 2 : 3;
+  const deadlineDay = 15;
+
   if (formationYear === currentYear) {
-    return `${currentYear + 1}-04-15`;
+    return `${currentYear + 1}-${String(deadlineMonth + 1).padStart(2, "0")}-${String(deadlineDay).padStart(2, "0")}`;
   }
-  const april15 = new Date(currentYear, 3, 15);
-  if (now <= april15) {
-    return `${currentYear}-04-15`;
+  const deadline = new Date(currentYear, deadlineMonth, deadlineDay);
+  if (now <= deadline) {
+    return `${currentYear}-${String(deadlineMonth + 1).padStart(2, "0")}-${String(deadlineDay).padStart(2, "0")}`;
   }
-  return `${currentYear + 1}-04-15`;
+  return `${currentYear + 1}-${String(deadlineMonth + 1).padStart(2, "0")}-${String(deadlineDay).padStart(2, "0")}`;
 }
 
 export const storage = new SupabaseStorage();

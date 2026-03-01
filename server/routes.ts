@@ -744,6 +744,12 @@ export async function registerRoutes(
       const order = await storage.getOrder(orderId);
       if (!order) return res.status(404).json({ message: "Order not found" });
 
+      if (req.body.auto || (!req.body.service_name && !req.body.records)) {
+        await storage.autoCreateComplianceRecords(orderId);
+        const records = await storage.getComplianceRecordsByOrder(orderId);
+        return res.json(records);
+      }
+
       const records = req.body.records || [req.body];
 
       const results = [];
@@ -803,7 +809,9 @@ export async function registerRoutes(
         if (record && record.formation_date) {
           const currentDue = record.federal_tax_due ? new Date(record.federal_tax_due) : new Date();
           const nextYear = currentDue.getFullYear() + 1;
-          const nextFederalTaxDue = `${nextYear}-04-15`;
+          const isPartnership = record.llc_type === "multi-member";
+          const month = isPartnership ? "03" : "04";
+          const nextFederalTaxDue = `${nextYear}-${month}-15`;
           req.body.federal_tax_due = nextFederalTaxDue;
           req.body.federal_tax_status = "pending";
           req.body.reminder_count = 0;
@@ -812,6 +820,14 @@ export async function registerRoutes(
 
       const data = await storage.updateComplianceRecord(id, req.body);
       res.json(data);
+    } catch (e) { res.status(400).json({ message: (e as Error).message }); }
+  });
+
+  app.delete("/api/compliance-records/:id", async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      await storage.deleteComplianceRecord(id);
+      res.json({ success: true });
     } catch (e) { res.status(400).json({ message: (e as Error).message }); }
   });
 

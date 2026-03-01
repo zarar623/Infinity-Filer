@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRoute, Link } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -264,6 +264,15 @@ export default function OrderDetail() {
     },
     onError: (e) => toast({ title: "Error", description: (e as Error).message, variant: "destructive" }),
   });
+
+  useEffect(() => {
+    if (!order || !id) return;
+    const formationDates = order.formation_dates || {};
+    const hasFormationDates = Object.values(formationDates).some((e: any) => e.date);
+    if (hasFormationDates && complianceRecords.length === 0) {
+      complianceMutation.mutate({ auto: true });
+    }
+  }, [order?.formation_dates, complianceRecords.length]);
 
   const isFormationService = (name: string): boolean => {
     const lower = name.toLowerCase();
@@ -933,7 +942,7 @@ export default function OrderDetail() {
                         </div>
                       </div>
                       <div className="p-2 rounded-md bg-accent/30 border">
-                        <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">Federal Tax</p>
+                        <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1">Federal Tax {cr.llc_type === "multi-member" ? "(Due Mar 15)" : "(Due Apr 15)"}</p>
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs">{cr.federal_tax_due || "Not set"}</span>
                           <div className="flex items-center gap-1">

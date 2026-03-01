@@ -106,19 +106,20 @@ npm run db:push   # Push schema changes to Supabase
 - **Federal Tax Reminder**: `services.federal_tax_reminder` field (defaults to "April 15" for LLC/C-Corp categories)
 - **Compliance Records**: `compliance_records` table tracks annual report and federal tax obligations per order/service
   - Auto-created when formation dates are set on orders via `autoCreateComplianceRecords()`
-  - `annual_report_due` calculated from `services.annual_report_deadline` + formation date
-  - `federal_tax_due` calculated as April 15 (next year if formed current year)
+  - Also auto-created when viewing order detail page (if formation dates exist but no compliance records yet)
+  - `annual_report_due` calculated from `services.annual_report_deadline` + formation date (handles "Anniversary month", "End of anniversary month", fixed dates like "30-Jun", etc.)
+  - `federal_tax_due`: Single-member LLC and C-Corp → April 15; Multi-member LLC (Partnership) → March 15
   - Statuses: 'pending' | 'submitted'
-  - When federal tax marked 'submitted', auto-advances to next year's April 15 and resets to 'pending'
-- **Auto Reminders**: `generateComplianceReminders()` runs on dashboard load
-  - Creates reminders 2 months before due dates
-  - Max 3 reminders per compliance record per type (annual_report, federal_tax)
-  - Keyed by type + order_id + company + state + service_name for uniqueness
+  - When federal tax marked 'submitted', auto-advances to next year's correct deadline and resets to 'pending'
+- **Auto Reminders**: `generateComplianceReminders()` runs on dashboard load AND after compliance record creation
+  - Creates 3 reminders per compliance item: 60 days, 30 days, and 14 days before due date
+  - Uniqueness keyed by type + order_id + due_date + title (prevents duplicates)
 - **API Routes**:
   - `GET /api/compliance-records` — list all
   - `GET /api/orders/:id/compliance` — per order
-  - `POST /api/orders/:id/compliance` — create/update
+  - `POST /api/orders/:id/compliance` — create/update (with `{auto: true}` triggers auto-creation from formation dates)
   - `PATCH /api/compliance-records/:id` — update status
+  - `DELETE /api/compliance-records/:id` — delete a record
 
 ## Deployment
 

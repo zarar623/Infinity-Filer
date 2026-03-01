@@ -65,6 +65,7 @@ export default function CreateInvoice() {
   const [serviceSearch, setServiceSearch] = useState("");
   const [serviceTab, setServiceTab] = useState("services");
   const [pkrEnabled, setPkrEnabled] = useState(false);
+  const [pkrConfirmOpen, setPkrConfirmOpen] = useState(false);
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
   const [newCustomerForm, setNewCustomerForm] = useState({
     company_name: "", individual_name: "", email: "", phone: "",
@@ -182,6 +183,25 @@ export default function CreateInvoice() {
     const hasEmptyFirst = items.length === 1 && !items[0].description;
     setItems(hasEmptyFirst ? newItems : [...items, ...newItems]);
     toast({ title: `Bundle "${bundle.name}" added with ${bundleItems.length} services` });
+  };
+
+  const handleCreateClick = () => {
+    const validItems = items.filter(i => i.description);
+    const llcItems = validItems.filter(i => isLLCFormation(i, services));
+    const missingLlcType = llcItems.filter(i => !i.llc_type);
+    if (missingLlcType.length > 0) {
+      toast({
+        title: "LLC Type Required",
+        description: `Please select Single Member or Multi-Member for all LLC Formation services before creating the invoice.`,
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!pkrEnabled) {
+      setPkrConfirmOpen(true);
+      return;
+    }
+    createMutation.mutate();
   };
 
   const createMutation = useMutation({
@@ -367,9 +387,9 @@ export default function CreateInvoice() {
                   </div>
                   {isLLCFormation(item, services) && (
                     <div>
-                      <Label className="text-xs">LLC Type</Label>
+                      <Label className="text-xs">LLC Type <span className="text-red-500">*</span></Label>
                       <Select value={item.llc_type || undefined} onValueChange={(val) => updateItem(index, "llc_type", val)}>
-                        <SelectTrigger data-testid={`select-llc-type-${index}`}>
+                        <SelectTrigger data-testid={`select-llc-type-${index}`} className={!item.llc_type ? "border-red-500" : ""}>
                           <SelectValue placeholder="Select LLC type..." />
                         </SelectTrigger>
                         <SelectContent>
@@ -377,6 +397,7 @@ export default function CreateInvoice() {
                           <SelectItem value="multi-member">Multi-Member LLC</SelectItem>
                         </SelectContent>
                       </Select>
+                      {!item.llc_type && <p className="text-[10px] text-red-500 mt-1">LLC type is required</p>}
                     </div>
                   )}
                   {item.llc_type && (
@@ -571,7 +592,7 @@ export default function CreateInvoice() {
               </div>
               <Button
                 className="w-full"
-                onClick={() => createMutation.mutate()}
+                onClick={handleCreateClick}
                 disabled={createMutation.isPending || !selectedCustomer || items.every(i => !i.description) || !dueDate}
                 data-testid="button-generate-invoice"
               >
@@ -581,6 +602,43 @@ export default function CreateInvoice() {
           </Card>
         </div>
       </div>
+
+      <Dialog open={pkrConfirmOpen} onOpenChange={setPkrConfirmOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Currency Conversion Not Enabled</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              You have not enabled PKR currency conversion for this invoice. The invoice will be created in <span className="font-bold text-foreground">USD only</span> without any currency conversion tax applied.
+            </p>
+            <p className="text-sm text-muted-foreground">
+              If this customer requires a PKR amount with the {settings?.currency_conversion_tax ?? 10}% conversion tax, please cancel and enable "Include PKR Conversion" in the Summary section before creating the invoice.
+            </p>
+            <div className="flex gap-2 pt-2">
+              <Button
+                className="flex-1"
+                variant="outline"
+                onClick={() => {
+                  setPkrConfirmOpen(false);
+                  setPkrEnabled(true);
+                }}
+              >
+                Enable PKR & Go Back
+              </Button>
+              <Button
+                className="flex-1"
+                onClick={() => {
+                  setPkrConfirmOpen(false);
+                  createMutation.mutate();
+                }}
+              >
+                Continue Without PKR
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

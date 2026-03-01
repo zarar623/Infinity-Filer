@@ -204,6 +204,27 @@ export default function EditInvoice() {
     toast({ title: `Bundle "${bundle.name}" added with ${bundleItems.length} services` });
   };
 
+  const [pkrConfirmOpen, setPkrConfirmOpen] = useState(false);
+
+  const handleSaveClick = () => {
+    const validItems = items.filter(i => i.description);
+    const llcItems = validItems.filter(i => isLLCFormation(i, services));
+    const missingLlcType = llcItems.filter(i => !i.llc_type);
+    if (missingLlcType.length > 0) {
+      toast({
+        title: "LLC Type Required",
+        description: "Please select Single Member or Multi-Member for all LLC Formation services before saving.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!pkrEnabled) {
+      setPkrConfirmOpen(true);
+      return;
+    }
+    saveMutation.mutate();
+  };
+
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!selectedCustomer) throw new Error("Select a customer");
@@ -398,9 +419,9 @@ export default function EditInvoice() {
                   </div>
                   {isLLCFormation(item, services) && (
                     <div>
-                      <Label className="text-xs">LLC Type</Label>
+                      <Label className="text-xs">LLC Type <span className="text-red-500">*</span></Label>
                       <Select value={item.llc_type || undefined} onValueChange={(val) => updateItem(index, "llc_type", val)}>
-                        <SelectTrigger>
+                        <SelectTrigger className={!item.llc_type ? "border-red-500" : ""}>
                           <SelectValue placeholder="Select LLC type..." />
                         </SelectTrigger>
                         <SelectContent>
@@ -408,6 +429,7 @@ export default function EditInvoice() {
                           <SelectItem value="multi-member">Multi-Member LLC</SelectItem>
                         </SelectContent>
                       </Select>
+                      {!item.llc_type && <p className="text-[10px] text-red-500 mt-1">LLC type is required</p>}
                     </div>
                   )}
                   {item.llc_type && (
@@ -603,7 +625,7 @@ export default function EditInvoice() {
 
               <Button
                 className="w-full mt-4"
-                onClick={() => saveMutation.mutate()}
+                onClick={handleSaveClick}
                 disabled={saveMutation.isPending || !selectedCustomer || !dueDate}
               >
                 <Save className="h-4 w-4 mr-2" />
@@ -613,6 +635,43 @@ export default function EditInvoice() {
           </Card>
         </div>
       </div>
+
+      <Dialog open={pkrConfirmOpen} onOpenChange={setPkrConfirmOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Currency Conversion Not Enabled</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              You have not enabled PKR currency conversion for this invoice. The invoice will be saved in <span className="font-bold text-foreground">USD only</span> without any currency conversion tax applied.
+            </p>
+            <p className="text-sm text-muted-foreground">
+              If this customer requires a PKR amount with the {settings?.currency_conversion_tax ?? 10}% conversion tax, please cancel and enable "Include PKR Conversion" in the Summary section.
+            </p>
+            <div className="flex gap-2 pt-2">
+              <Button
+                className="flex-1"
+                variant="outline"
+                onClick={() => {
+                  setPkrConfirmOpen(false);
+                  setPkrEnabled(true);
+                }}
+              >
+                Enable PKR & Go Back
+              </Button>
+              <Button
+                className="flex-1"
+                onClick={() => {
+                  setPkrConfirmOpen(false);
+                  saveMutation.mutate();
+                }}
+              >
+                Continue Without PKR
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

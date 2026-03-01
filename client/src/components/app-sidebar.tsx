@@ -1,7 +1,7 @@
 import { useLocation, Link } from "wouter";
 import {
   LayoutDashboard, ShoppingCart, Users, FileText, BarChart3,
-  Wrench, Bell, Settings, Mail
+  Wrench, Bell, Shield, Settings, Mail
 } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent,
@@ -17,6 +17,7 @@ const menuItems = [
   { title: "Invoices", url: "/invoices", icon: FileText },
   { title: "Services", url: "/services", icon: Wrench },
   { title: "Reminders", url: "/reminders", icon: Bell },
+  { title: "Compliance", url: "/compliance", icon: Shield },
   { title: "Reports", url: "/reports", icon: BarChart3 },
   { title: "Send Emails", url: "/emails", icon: Mail },
   { title: "General", url: "/settings", icon: Settings },

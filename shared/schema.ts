@@ -350,6 +350,17 @@ export interface ComplianceRecord {
   created_at: string;
 }
 
+export interface ComplianceDocument {
+  id: number;
+  compliance_id: number;
+  order_id: number | null;
+  file_name: string;
+  document_name: string;
+  dropbox_path: string;
+  document_type: string;
+  created_at: string;
+}
+
 export const US_STATES = [
   "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut",
   "Delaware", "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa",

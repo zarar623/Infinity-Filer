@@ -114,12 +114,29 @@ npm run db:push   # Push schema changes to Supabase
 - **Auto Reminders**: `generateComplianceReminders()` runs on dashboard load AND after compliance record creation
   - Creates 3 reminders per compliance item: 60 days, 30 days, and 14 days before due date
   - Uniqueness keyed by type + order_id + due_date + title (prevents duplicates)
+- **Compliance Page** (`/compliance`): Dedicated page with full compliance records, expandable details, document storage, reminder sending
+  - Compliance ID (CR-{id}) displayed with LLC type, state, formation date
+  - Red urgent tags for items due within 30 days, overdue badges
+  - Expandable cards showing: linked order, compliance details, due dates with actions
+  - Per-record document upload (stored in Dropbox at `/InfinityFiler/Compliance/{CompanyName}/CR-{id}/`)
+  - Send Reminder buttons: Email (SMTP) + WhatsApp (wa.me deep link from +923203682461) + Both
+  - "Advance to Next Year" button shifts due dates to next year and resets reminder count
+- **Compliance Documents**: `compliance_documents` table with compliance_id, file_name, document_name, dropbox_path, document_type
+- **Send Reminder API**: `POST /api/compliance-records/:id/send-reminder` — sends email via SMTP, returns WhatsApp deep link, logs reminder
+- **Advance Year API**: `POST /api/compliance-records/:id/advance-year` — advances annual_report_due and federal_tax_due to next year
+- **Reminder Detail Dialog**: Click any reminder to see full details, linked compliance record, send via Email/WhatsApp/Both
 - **API Routes**:
   - `GET /api/compliance-records` — list all
   - `GET /api/orders/:id/compliance` — per order
   - `POST /api/orders/:id/compliance` — create/update (with `{auto: true}` triggers auto-creation from formation dates)
   - `PATCH /api/compliance-records/:id` — update status
   - `DELETE /api/compliance-records/:id` — delete a record
+  - `GET /api/compliance-records/:id/documents` — list compliance documents
+  - `POST /api/compliance-records/:id/documents` — upload compliance document
+  - `DELETE /api/compliance-documents/:id` — delete compliance document
+  - `GET /api/compliance-documents/:id/download` — download compliance document
+  - `POST /api/compliance-records/:id/send-reminder` — send reminder via email/whatsapp
+  - `POST /api/compliance-records/:id/advance-year` — advance due dates to next year
 
 ## Deployment
 

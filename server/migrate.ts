@@ -325,6 +325,19 @@ export async function runMigrations() {
         AND (federal_tax_reminder IS NULL OR federal_tax_reminder = '');
     `);
 
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS compliance_documents (
+        id SERIAL PRIMARY KEY,
+        compliance_id INTEGER REFERENCES compliance_records(id) ON DELETE CASCADE,
+        order_id INTEGER,
+        file_name TEXT NOT NULL,
+        document_name TEXT DEFAULT '',
+        dropbox_path TEXT NOT NULL,
+        document_type TEXT DEFAULT '',
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+    `);
+
     console.log("All tables created successfully");
 
     const { rows } = await client.query("SELECT COUNT(*) as count FROM company_settings");

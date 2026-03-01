@@ -2,6 +2,7 @@ import type { Express } from "express";
 import { type Server } from "http";
 import { storage, calculateAnnualReportDue, calculateFederalTaxDue } from "./storage";
 import { insertCustomerSchema, insertServiceSchema, insertInvoiceSchema, insertSmtpSchema } from "@shared/schema";
+import type { ComplianceRecord } from "@shared/schema";
 import { initializeDatabase } from "./supabase";
 import multer from "multer";
 import nodemailer from "nodemailer";
@@ -828,6 +829,201 @@ export async function registerRoutes(
       const id = Number(req.params.id);
       await storage.deleteComplianceRecord(id);
       res.json({ success: true });
+    } catch (e) { res.status(400).json({ message: (e as Error).message }); }
+  });
+
+  app.get("/api/compliance-records/:id/documents", async (req, res) => {
+    try {
+      const data = await storage.getComplianceDocuments(Number(req.params.id));
+      res.json(data);
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
+  app.post("/api/compliance-records/:id/documents", upload.single("file"), async (req, res) => {
+    try {
+      if (!req.file) return res.status(400).json({ message: "No file provided" });
+
+      const connected = await isDropboxConnected();
+      if (!connected) {
+        return res.status(400).json({ message: "Dropbox is not connected. Please connect Dropbox in Settings before uploading documents." });
+      }
+
+      const complianceId = Number(req.params.id);
+      const record = await storage.getComplianceRecord(complianceId);
+      if (!record) return res.status(404).json({ message: "Compliance record not found" });
+
+      const documentName = req.body.document_name || req.file.originalname;
+      const documentType = req.body.document_type || "";
+      const originalName = req.file.originalname;
+      const ext = path.extname(originalName);
+      let sanitizedName = documentName.replace(/[^a-zA-Z0-9_\-\s.]/g, "").trim();
+      if (!sanitizedName || sanitizedName === ext) sanitizedName = `document_${Date.now()}`;
+      const dropboxFileName = sanitizedName.endsWith(ext) ? sanitizedName : `${sanitizedName}${ext}`;
+
+      let folderName = (record.company_name || "Unknown").replace(/[^a-zA-Z0-9_\-\s]/g, "").trim();
+      if (!folderName) folderName = "Unknown";
+      const dropboxPath = `/InfinityFiler/Compliance/${folderName}/CR-${complianceId}/${dropboxFileName}`;
+
+      const result = await uploadToDropbox(req.file.buffer, dropboxPath);
+
+      const doc = await storage.createComplianceDocument({
+        compliance_id: complianceId,
+        order_id: record.order_id,
+        file_name: originalName,
+        document_name: sanitizedName,
+        dropbox_path: result.path,
+        document_type: documentType,
+      });
+      res.json(doc);
+    } catch (e) { res.status(400).json({ message: (e as Error).message }); }
+  });
+
+  app.delete("/api/compliance-documents/:id", async (req, res) => {
+    try {
+      const doc = await storage.getComplianceDocumentById(Number(req.params.id));
+      if (!doc) return res.status(404).json({ message: "Document not found" });
+
+      if (doc.dropbox_path) {
+        try { await deleteFromDropbox(doc.dropbox_path); } catch {}
+      }
+
+      await storage.deleteComplianceDocument(doc.id);
+      res.json({ success: true });
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
+  app.get("/api/compliance-documents/:id/download", async (req, res) => {
+    try {
+      const doc = await storage.getComplianceDocumentById(Number(req.params.id));
+      if (!doc) return res.status(404).json({ message: "Document not found" });
+      if (!doc.dropbox_path) return res.status(404).json({ message: "File not stored in Dropbox" });
+
+      const { buffer, name } = await downloadFromDropbox(doc.dropbox_path);
+      const ext = path.extname(doc.file_name || name);
+      const downloadName = doc.document_name
+        ? (doc.document_name.includes(".") ? doc.document_name : `${doc.document_name}${ext}`)
+        : name;
+      const contentType = mime.lookup(ext) || "application/octet-stream";
+
+      res.setHeader("Content-Disposition", `attachment; filename="${downloadName}"`);
+      res.setHeader("Content-Type", contentType);
+      res.send(buffer);
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
+  app.post("/api/compliance-records/:id/send-reminder", async (req, res) => {
+    try {
+      const complianceId = Number(req.params.id);
+      const record = await storage.getComplianceRecord(complianceId);
+      if (!record) return res.status(404).json({ message: "Compliance record not found" });
+
+      const { channels, smtp_account_id, subject, message, reminder_type } = req.body;
+      if (!Array.isArray(channels) || channels.length === 0) {
+        return res.status(400).json({ message: "channels must be a non-empty array" });
+      }
+      let emailSent = false;
+      let whatsappUrl = "";
+
+      if (channels.includes("email") && smtp_account_id) {
+        const accounts = await storage.getSmtpAccounts();
+        const account = accounts.find(a => a.id === smtp_account_id);
+        if (!account) return res.status(404).json({ message: "SMTP account not found" });
+
+        const customer = await storage.getCustomer(record.customer_id);
+        const toEmail = customer?.email;
+        if (!toEmail) return res.status(400).json({ message: "Customer email not found" });
+
+        const transporter = nodemailer.createTransport({
+          host: account.host,
+          port: account.port,
+          secure: account.port === 465,
+          auth: { user: account.username, pass: account.password },
+        });
+
+        await transporter.sendMail({
+          from: `"Infinity Filer" <${account.email}>`,
+          to: toEmail,
+          subject: subject || "Compliance Reminder - Infinity Filer",
+          text: message || "",
+          html: message || "",
+        });
+
+        await storage.createEmailLog({
+          smtp_account_id,
+          from_email: account.email,
+          to_emails: [toEmail],
+          subject: subject || "Compliance Reminder",
+          body: message || "",
+          status: "sent",
+        });
+
+        emailSent = true;
+      }
+
+      if (channels.includes("whatsapp")) {
+        const customer = await storage.getCustomer(record.customer_id);
+        const phone = customer?.phone || "";
+        const cleanPhone = phone.replace(/[^\d+]/g, "");
+        const whatsappMessage = encodeURIComponent(message || `Compliance Reminder for ${record.company_name}`);
+        whatsappUrl = `https://wa.me/${cleanPhone}?text=${whatsappMessage}`;
+      }
+
+      const typeLabel = reminder_type === "annual_report" ? "Annual Report" : "Federal Tax";
+      await storage.createReminder({
+        customer_id: record.customer_id,
+        customer_name: record.customer_name,
+        company_name: record.company_name,
+        order_id: record.order_id,
+        type: reminder_type || "compliance",
+        title: `${typeLabel} Reminder Sent - ${record.company_name}`,
+        description: message || "",
+        due_date: reminder_type === "annual_report" ? record.annual_report_due : record.federal_tax_due,
+        state: record.state,
+        entity_type: record.service_category,
+        status: "completed",
+        sent_at: new Date().toISOString(),
+      });
+
+      await storage.updateComplianceRecord(complianceId, {
+        reminder_count: (record.reminder_count || 0) + 1,
+        last_reminder_sent: new Date().toISOString(),
+      } as any);
+
+      res.json({ success: true, emailSent, whatsappUrl });
+    } catch (e) { res.status(500).json({ message: (e as Error).message }); }
+  });
+
+  app.post("/api/compliance-records/:id/advance-year", async (req, res) => {
+    try {
+      const complianceId = Number(req.params.id);
+      const record = await storage.getComplianceRecord(complianceId);
+      if (!record) return res.status(404).json({ message: "Compliance record not found" });
+
+      const updates: Partial<ComplianceRecord> = {};
+
+      if (record.annual_report_due) {
+        const currentDue = new Date(record.annual_report_due);
+        const nextYear = currentDue.getFullYear() + 1;
+        const newDue = new Date(nextYear, currentDue.getMonth(), 1);
+        const targetDay = Math.min(currentDue.getDate(), new Date(nextYear, currentDue.getMonth() + 1, 0).getDate());
+        newDue.setDate(targetDay);
+        updates.annual_report_due = newDue.toISOString().split("T")[0];
+        updates.annual_report_status = "pending";
+      }
+
+      if (record.federal_tax_due) {
+        const currentDue = new Date(record.federal_tax_due);
+        const nextYear = currentDue.getFullYear() + 1;
+        const isPartnership = record.llc_type === "multi-member";
+        const month = isPartnership ? "03" : "04";
+        updates.federal_tax_due = `${nextYear}-${month}-15`;
+        updates.federal_tax_status = "pending";
+      }
+
+      updates.reminder_count = 0;
+
+      const updated = await storage.updateComplianceRecord(complianceId, updates);
+      res.json(updated);
     } catch (e) { res.status(400).json({ message: (e as Error).message }); }
   });
 

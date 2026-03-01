@@ -4,7 +4,7 @@ import type {
   Invoice, InsertInvoice, InvoiceItem, Order, OrderNote,
   OrderDocument, OrderActivityLog, CustomerDocument, Reminder, SmtpAccount, InsertSmtp,
   EmailLog, CompanySettings, BundlePackage, BundleItem,
-  InvoicePayment, ComplianceRecord
+  InvoicePayment, ComplianceRecord, ComplianceDocument
 } from "@shared/schema";
 
 export interface IStorage {
@@ -70,10 +70,16 @@ export interface IStorage {
   createInvoicePayment(data: Partial<InvoicePayment>): Promise<InvoicePayment>;
 
   getComplianceRecords(): Promise<ComplianceRecord[]>;
+  getComplianceRecord(id: number): Promise<ComplianceRecord | null>;
   createComplianceRecord(data: Partial<ComplianceRecord>): Promise<ComplianceRecord>;
   updateComplianceRecord(id: number, data: Partial<ComplianceRecord>): Promise<ComplianceRecord>;
   getComplianceRecordsByOrder(orderId: number): Promise<ComplianceRecord[]>;
   deleteComplianceRecord(id: number): Promise<void>;
+
+  getComplianceDocuments(complianceId: number): Promise<ComplianceDocument[]>;
+  createComplianceDocument(data: Partial<ComplianceDocument>): Promise<ComplianceDocument>;
+  deleteComplianceDocument(id: number): Promise<void>;
+  getComplianceDocumentById(id: number): Promise<ComplianceDocument | null>;
 
   getDashboardStats(): Promise<any>;
   markOverdueInvoices(): Promise<number>;
@@ -733,6 +739,47 @@ export class SupabaseStorage implements IStorage {
   async deleteComplianceRecord(id: number): Promise<void> {
     const { error } = await supabase.from("compliance_records").delete().eq("id", id);
     if (error) throw error;
+  }
+
+  async getComplianceRecord(id: number): Promise<ComplianceRecord | null> {
+    const { data, error } = await supabase.from("compliance_records").select("*").eq("id", id).single();
+    if (error) return null;
+    return data;
+  }
+
+  async getComplianceDocuments(complianceId: number): Promise<ComplianceDocument[]> {
+    const { data, error } = await supabase
+      .from("compliance_documents")
+      .select("*")
+      .eq("compliance_id", complianceId)
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async createComplianceDocument(input: Partial<ComplianceDocument>): Promise<ComplianceDocument> {
+    const { data, error } = await supabase
+      .from("compliance_documents")
+      .insert(input)
+      .select()
+      .single();
+    if (error) throw error;
+    return data;
+  }
+
+  async deleteComplianceDocument(id: number): Promise<void> {
+    const { error } = await supabase.from("compliance_documents").delete().eq("id", id);
+    if (error) throw error;
+  }
+
+  async getComplianceDocumentById(id: number): Promise<ComplianceDocument | null> {
+    const { data, error } = await supabase
+      .from("compliance_documents")
+      .select("*")
+      .eq("id", id)
+      .single();
+    if (error) return null;
+    return data;
   }
 
   async generateComplianceReminders(): Promise<number> {

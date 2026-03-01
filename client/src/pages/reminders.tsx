@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -8,10 +8,17 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Plus, Search, Bell, CheckCircle, Clock, AlertTriangle, CalendarClock, Calendar } from "lucide-react";
-import type { Reminder, Customer, ComplianceRecord } from "@shared/schema";
+import { Link } from "wouter";
+import {
+  Plus, Search, Bell, CheckCircle, Clock, AlertTriangle, CalendarClock, Calendar,
+  Mail, MessageSquare, Send, ExternalLink, Shield
+} from "lucide-react";
+import type { Reminder, Customer, ComplianceRecord, SmtpAccount } from "@shared/schema";
+
+const WHATSAPP_NUMBER = "923203682461";
 
 interface ScheduledReminder {
   complianceId: number;
@@ -90,6 +97,13 @@ export default function Reminders() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [open, setOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"active" | "scheduled">("active");
+  const [detailReminder, setDetailReminder] = useState<Reminder | null>(null);
+  const [sendDialogOpen, setSendDialogOpen] = useState(false);
+  const [sendingReminder, setSendingReminder] = useState<Reminder | null>(null);
+  const [sendChannels, setSendChannels] = useState<string[]>(["email"]);
+  const [selectedSmtp, setSelectedSmtp] = useState<number>(0);
+  const [emailSubject, setEmailSubject] = useState("");
+  const [emailMessage, setEmailMessage] = useState("");
 
   const [form, setForm] = useState({
     customer_id: 0, customer_name: "", company_name: "", type: "annual_report",
@@ -99,6 +113,7 @@ export default function Reminders() {
   const { data: reminders = [], isLoading } = useQuery<Reminder[]>({ queryKey: ["/api/reminders"] });
   const { data: customers = [] } = useQuery<Customer[]>({ queryKey: ["/api/customers"] });
   const { data: complianceRecords = [] } = useQuery<ComplianceRecord[]>({ queryKey: ["/api/compliance-records"] });
+  const { data: smtpAccounts = [] } = useQuery<SmtpAccount[]>({ queryKey: ["/api/smtp-accounts"] });
 
   const createMutation = useMutation({
     mutationFn: async () => {
@@ -121,6 +136,7 @@ export default function Reminders() {
       queryClient.invalidateQueries({ queryKey: ["/api/reminders"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       toast({ title: "Reminder updated" });
+      setDetailReminder(null);
     },
   });
 
@@ -152,13 +168,77 @@ export default function Reminders() {
     return s.companyName.toLowerCase().includes(q) || s.customerName.toLowerCase().includes(q) || s.serviceName.toLowerCase().includes(q);
   });
 
+  const openSendDialog = (reminder: Reminder) => {
+    setSendingReminder(reminder);
+    setSendChannels(["email"]);
+    const defaultAccount = smtpAccounts.find(a => a.is_default) || smtpAccounts[0];
+    setSelectedSmtp(defaultAccount?.id || 0);
+
+    const typeLabel = reminder.type === "annual_report" ? "Annual Report" : reminder.type === "federal_tax" ? "Federal Tax" : "Compliance";
+    setEmailSubject(`${typeLabel} Reminder - ${reminder.company_name}`);
+    setEmailMessage(
+      `Dear ${reminder.customer_name},\n\n` +
+      `${reminder.description || reminder.title}\n\n` +
+      `Due Date: ${reminder.due_date}\n\n` +
+      `Please ensure all required documents are filed before the deadline.\n\n` +
+      `Best regards,\nInfinity Filer`
+    );
+    setSendDialogOpen(true);
+  };
+
+  const sendReminderMutation = useMutation({
+    mutationFn: async () => {
+      if (!sendingReminder) throw new Error("No reminder selected");
+
+      const complianceRecord = complianceRecords.find(r => r.order_id === sendingReminder.order_id);
+      if (!complianceRecord) throw new Error("No linked compliance record found");
+
+      const res = await apiRequest("POST", `/api/compliance-records/${complianceRecord.id}/send-reminder`, {
+        channels: sendChannels,
+        smtp_account_id: selectedSmtp,
+        subject: emailSubject,
+        message: emailMessage,
+        reminder_type: sendingReminder.type,
+      });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/compliance-records"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/reminders"] });
+
+      if (data.whatsappUrl) {
+        window.open(data.whatsappUrl, "_blank");
+      }
+
+      if (sendingReminder) {
+        updateMutation.mutate({ id: sendingReminder.id, status: "completed" });
+      }
+
+      toast({ title: `Reminder sent via ${sendChannels.join(" & ")}` });
+      setSendDialogOpen(false);
+      setDetailReminder(null);
+    },
+    onError: (e) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+  });
+
+  const toggleChannel = (channel: string) => {
+    setSendChannels(prev =>
+      prev.includes(channel) ? prev.filter(c => c !== channel) : [...prev, channel]
+    );
+  };
+
   const renderReminder = (reminder: Reminder) => {
     const dueDate = new Date(reminder.due_date);
     const isOverdue = reminder.status === "pending" && dueDate < now;
     const daysUntil = Math.ceil((dueDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+    const isUrgent = reminder.status === "pending" && daysUntil >= 0 && daysUntil <= 30;
 
     return (
-      <Card key={reminder.id} className="hover-elevate">
+      <Card
+        key={reminder.id}
+        className={`hover-elevate cursor-pointer transition-all ${isUrgent ? "border-red-300 bg-red-50/30" : ""} ${isOverdue ? "border-red-400 bg-red-50/50" : ""}`}
+        onClick={() => setDetailReminder(reminder)}
+      >
         <CardContent className="p-4">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div className="flex-1 min-w-0">
@@ -167,21 +247,25 @@ export default function Reminders() {
                 <Badge variant={reminder.type === "annual_report" ? "default" : "secondary"}>{reminder.type.replace(/_/g, " ")}</Badge>
                 {reminder.entity_type && <Badge variant="secondary">{reminder.entity_type}</Badge>}
                 {isOverdue && <Badge variant="destructive">Overdue</Badge>}
+                {isUrgent && <Badge className="bg-red-100 text-red-800 border-red-300 animate-pulse">Urgent</Badge>}
               </div>
               <p className="text-sm text-muted-foreground">{reminder.company_name} - {reminder.customer_name}</p>
               <div className="flex items-center gap-3 mt-1">
-                <span className="text-xs text-muted-foreground flex items-center gap-1">
+                <span className={`text-xs flex items-center gap-1 ${isUrgent || isOverdue ? "text-red-600 font-medium" : "text-muted-foreground"}`}>
                   <Clock className="h-3 w-3" />Due: {dueDate.toLocaleDateString()}
                   {reminder.status === "pending" && !isOverdue && ` (${daysUntil} days)`}
                 </span>
                 {reminder.state && <span className="text-xs text-muted-foreground">{reminder.state}</span>}
               </div>
-              {reminder.description && <p className="text-xs text-muted-foreground mt-1">{reminder.description}</p>}
+              {reminder.description && <p className="text-xs text-muted-foreground mt-1 line-clamp-1">{reminder.description}</p>}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
               {reminder.status === "pending" && (
                 <>
-                  <Button size="sm" variant="secondary" onClick={() => updateMutation.mutate({ id: reminder.id, status: "completed" })} data-testid={`button-complete-${reminder.id}`}>
+                  <Button size="sm" variant="outline" className="text-xs h-7" onClick={() => openSendDialog(reminder)}>
+                    <Send className="h-3 w-3 mr-1" />Send
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => updateMutation.mutate({ id: reminder.id, status: "completed" })}>
                     <CheckCircle className="h-4 w-4 mr-1" />Done
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => updateMutation.mutate({ id: reminder.id, status: "dismissed" })}>
@@ -189,7 +273,7 @@ export default function Reminders() {
                   </Button>
                 </>
               )}
-              <Badge variant={reminder.status === "completed" ? "default" : reminder.status === "pending" ? "secondary" : "secondary"}>
+              <Badge variant={reminder.status === "completed" ? "default" : "secondary"}>
                 {reminder.status}
               </Badge>
             </div>
@@ -205,12 +289,13 @@ export default function Reminders() {
     const daysUntilReminder = Math.ceil((reminderDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
     const daysUntilDue = Math.ceil((dueDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
     const isPast = reminderDate <= now;
+    const isUrgentDue = daysUntilDue >= 0 && daysUntilDue <= 30;
     const llcLabel = sr.llcType === "single-member" ? "Single-Member LLC" : sr.llcType === "multi-member" ? "Multi-Member LLC" : "";
     const typeLabel = sr.type === "annual_report" ? "Annual Report" : "Federal Tax";
     const taxDeadline = sr.type === "federal_tax" ? (sr.llcType === "multi-member" ? "Mar 15" : "Apr 15") : "";
 
     return (
-      <Card key={`${sr.complianceId}-${sr.type}-${sr.label}-${index}`} className={sr.alreadyCreated ? "opacity-50" : ""}>
+      <Card key={`${sr.complianceId}-${sr.type}-${sr.label}-${index}`} className={`${sr.alreadyCreated ? "opacity-50" : ""} ${isUrgentDue && !sr.alreadyCreated ? "border-red-300 bg-red-50/30" : ""}`}>
         <CardContent className="p-4">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div className="flex-1 min-w-0">
@@ -221,6 +306,7 @@ export default function Reminders() {
                 {taxDeadline && <Badge variant="outline" className="text-[10px]">{taxDeadline}</Badge>}
                 <Badge variant="outline" className="text-[10px]">{sr.label}</Badge>
                 {sr.alreadyCreated && <Badge className="text-[10px] bg-emerald-100 text-emerald-800 border-emerald-200">Created</Badge>}
+                {isUrgentDue && !sr.alreadyCreated && <Badge className="text-[10px] bg-red-100 text-red-800 border-red-300">Urgent</Badge>}
               </div>
               <p className="text-sm text-muted-foreground">{sr.serviceName} - {sr.customerName}</p>
               <div className="flex items-center gap-4 mt-1 flex-wrap">
@@ -229,7 +315,7 @@ export default function Reminders() {
                   Generates: {reminderDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                   {!isPast && !sr.alreadyCreated && ` (in ${daysUntilReminder} days)`}
                 </span>
-                <span className="text-xs text-muted-foreground flex items-center gap-1">
+                <span className={`text-xs flex items-center gap-1 ${isUrgentDue ? "text-red-600 font-medium" : "text-muted-foreground"}`}>
                   <Clock className="h-3 w-3" />
                   Due: {dueDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                   {daysUntilDue > 0 && ` (${daysUntilDue} days)`}
@@ -255,7 +341,7 @@ export default function Reminders() {
   return (
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between gap-4 flex-wrap">
-        <h1 className="text-2xl font-bold" data-testid="text-reminders-title">Compliance Reminders</h1>
+        <h1 className="text-2xl font-bold">Compliance Reminders</h1>
         <div className="flex items-center gap-2">
           <div className="flex rounded-lg border overflow-hidden">
             <Button
@@ -275,9 +361,12 @@ export default function Reminders() {
               <CalendarClock className="h-4 w-4 mr-1" />Scheduled ({futureScheduled.length})
             </Button>
           </div>
+          <Link href="/compliance">
+            <Button variant="outline" size="sm"><Shield className="h-4 w-4 mr-1" />Compliance</Button>
+          </Link>
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-              <Button data-testid="button-add-reminder"><Plus className="h-4 w-4 mr-2" />Add Reminder</Button>
+              <Button><Plus className="h-4 w-4 mr-2" />Add Reminder</Button>
             </DialogTrigger>
             <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
               <DialogHeader><DialogTitle>Create Reminder</DialogTitle></DialogHeader>
@@ -329,7 +418,7 @@ export default function Reminders() {
       <div className="flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input className="pl-10" placeholder="Search reminders..." value={search} onChange={(e) => setSearch(e.target.value)} data-testid="input-search-reminders" />
+          <Input className="pl-10" placeholder="Search reminders..." value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         {viewMode === "active" && (
           <Select value={statusFilter} onValueChange={setStatusFilter}>
@@ -455,7 +544,9 @@ export default function Reminders() {
                         </>
                       )}
                     </div>
-                    {recordReminders.map((sr, i) => renderScheduledReminder(sr, i))}
+                    <div className="space-y-2">
+                      {recordReminders.map((sr, idx) => renderScheduledReminder(sr, idx))}
+                    </div>
                   </div>
                 );
               })}
@@ -463,6 +554,199 @@ export default function Reminders() {
           )}
         </>
       )}
+
+      <Dialog open={!!detailReminder} onOpenChange={(open) => { if (!open) setDetailReminder(null); }}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Reminder Details</DialogTitle>
+          </DialogHeader>
+          {detailReminder && (() => {
+            const dueDate = new Date(detailReminder.due_date);
+            const daysUntil = Math.ceil((dueDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+            const isOverdue = detailReminder.status === "pending" && dueDate < now;
+            const isUrgent = detailReminder.status === "pending" && daysUntil >= 0 && daysUntil <= 30;
+            const linkedCompliance = complianceRecords.find(r => r.order_id === detailReminder.order_id);
+
+            return (
+              <div className="space-y-4">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Badge variant={detailReminder.type === "annual_report" ? "default" : "secondary"}>{detailReminder.type.replace(/_/g, " ")}</Badge>
+                  {detailReminder.entity_type && <Badge variant="secondary">{detailReminder.entity_type}</Badge>}
+                  {isOverdue && <Badge variant="destructive">Overdue</Badge>}
+                  {isUrgent && <Badge className="bg-red-100 text-red-800 border-red-300 animate-pulse">Due within 30 days</Badge>}
+                  <Badge variant={detailReminder.status === "completed" ? "default" : "secondary"}>{detailReminder.status}</Badge>
+                </div>
+
+                <h3 className="font-semibold text-lg">{detailReminder.title}</h3>
+
+                <div className="bg-muted/50 rounded-lg p-3 space-y-2 text-sm">
+                  <div className="flex justify-between"><span className="text-muted-foreground">Company</span><span className="font-medium">{detailReminder.company_name}</span></div>
+                  <div className="flex justify-between"><span className="text-muted-foreground">Customer</span><span>{detailReminder.customer_name}</span></div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Due Date</span>
+                    <span className={`font-medium ${isUrgent || isOverdue ? "text-red-600" : ""}`}>
+                      {dueDate.toLocaleDateString()} {isOverdue ? `(${Math.abs(daysUntil)}d overdue)` : daysUntil >= 0 ? `(${daysUntil}d remaining)` : ""}
+                    </span>
+                  </div>
+                  {detailReminder.state && <div className="flex justify-between"><span className="text-muted-foreground">State</span><span>{detailReminder.state}</span></div>}
+                  {detailReminder.sent_at && <div className="flex justify-between"><span className="text-muted-foreground">Sent At</span><span>{new Date(detailReminder.sent_at).toLocaleString()}</span></div>}
+                  <div className="flex justify-between"><span className="text-muted-foreground">Created</span><span>{new Date(detailReminder.created_at).toLocaleString()}</span></div>
+                </div>
+
+                {detailReminder.description && (
+                  <div>
+                    <Label className="text-sm font-medium">Description</Label>
+                    <p className="text-sm text-muted-foreground mt-1 whitespace-pre-wrap">{detailReminder.description}</p>
+                  </div>
+                )}
+
+                {linkedCompliance && (
+                  <div className="bg-blue-50 rounded-lg p-3 space-y-2 text-sm">
+                    <h4 className="font-semibold text-sm flex items-center gap-1"><Shield className="h-3 w-3" />Linked Compliance Record</h4>
+                    <div className="flex justify-between"><span className="text-muted-foreground">ID</span><span className="font-mono">CR-{linkedCompliance.id}</span></div>
+                    <div className="flex justify-between"><span className="text-muted-foreground">Formation Date</span><span>{linkedCompliance.formation_date}</span></div>
+                    <div className="flex justify-between"><span className="text-muted-foreground">Annual Report</span><span>{linkedCompliance.annual_report_due || "N/A"}</span></div>
+                    <div className="flex justify-between"><span className="text-muted-foreground">Federal Tax</span><span>{linkedCompliance.federal_tax_due || "N/A"}</span></div>
+                    <Link href="/compliance">
+                      <Button variant="link" size="sm" className="p-0 h-auto text-xs"><ExternalLink className="h-3 w-3 mr-1" />View Compliance Page</Button>
+                    </Link>
+                  </div>
+                )}
+
+                {detailReminder.order_id && (
+                  <Link href={`/orders/${detailReminder.order_id}`}>
+                    <Button variant="outline" size="sm" className="w-full"><ExternalLink className="h-4 w-4 mr-1" />View Linked Order</Button>
+                  </Link>
+                )}
+
+                {detailReminder.status === "pending" && (
+                  <div className="space-y-2 pt-2 border-t">
+                    <h4 className="font-semibold text-sm">Send Reminder</h4>
+                    <div className="flex gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="flex-1"
+                        onClick={() => openSendDialog(detailReminder)}
+                      >
+                        <Mail className="h-4 w-4 mr-1" />Send via Email
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="flex-1 text-green-700 border-green-300 hover:bg-green-50"
+                        onClick={() => {
+                          const msg = encodeURIComponent(detailReminder.description || detailReminder.title);
+                          window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${msg}`, "_blank");
+                        }}
+                      >
+                        <MessageSquare className="h-4 w-4 mr-1" />WhatsApp
+                      </Button>
+                      <Button
+                        size="sm"
+                        className="flex-1"
+                        onClick={() => {
+                          setSendChannels(["email", "whatsapp"]);
+                          openSendDialog(detailReminder);
+                        }}
+                      >
+                        <Send className="h-4 w-4 mr-1" />Both
+                      </Button>
+                    </div>
+                    <div className="flex gap-2">
+                      <Button size="sm" variant="secondary" className="flex-1" onClick={() => updateMutation.mutate({ id: detailReminder.id, status: "completed" })}>
+                        <CheckCircle className="h-4 w-4 mr-1" />Mark Done
+                      </Button>
+                      <Button size="sm" variant="ghost" className="flex-1" onClick={() => updateMutation.mutate({ id: detailReminder.id, status: "dismissed" })}>
+                        Dismiss
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={sendDialogOpen} onOpenChange={setSendDialogOpen}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Send Reminder</DialogTitle>
+          </DialogHeader>
+          {sendingReminder && (
+            <div className="space-y-4">
+              <div className="bg-muted/50 rounded-lg p-3 text-sm space-y-1">
+                <p><span className="font-medium">To:</span> {sendingReminder.customer_name} ({sendingReminder.company_name})</p>
+                <p><span className="font-medium">Type:</span> {sendingReminder.type.replace(/_/g, " ")}</p>
+                <p><span className="font-medium">Due:</span> {sendingReminder.due_date}</p>
+              </div>
+
+              <div>
+                <Label className="text-sm font-medium mb-2 block">Send Via</Label>
+                <div className="flex gap-2">
+                  <Button
+                    variant={sendChannels.includes("email") ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => toggleChannel("email")}
+                  >
+                    <Mail className="h-4 w-4 mr-1" />Email
+                  </Button>
+                  <Button
+                    variant={sendChannels.includes("whatsapp") ? "default" : "outline"}
+                    size="sm"
+                    className={sendChannels.includes("whatsapp") ? "bg-green-600 hover:bg-green-700" : ""}
+                    onClick={() => toggleChannel("whatsapp")}
+                  >
+                    <MessageSquare className="h-4 w-4 mr-1" />WhatsApp
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSendChannels(["email", "whatsapp"])}
+                    className={sendChannels.length === 2 ? "ring-2 ring-primary" : ""}
+                  >
+                    <Send className="h-4 w-4 mr-1" />Both
+                  </Button>
+                </div>
+              </div>
+
+              {sendChannels.includes("email") && (
+                <div className="space-y-3">
+                  <div>
+                    <Label>SMTP Account</Label>
+                    <Select value={String(selectedSmtp)} onValueChange={(v) => setSelectedSmtp(Number(v))}>
+                      <SelectTrigger><SelectValue placeholder="Select SMTP account" /></SelectTrigger>
+                      <SelectContent>
+                        {smtpAccounts.map(a => (
+                          <SelectItem key={a.id} value={String(a.id)}>{a.name} ({a.email})</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label>Subject</Label>
+                    <Input value={emailSubject} onChange={(e) => setEmailSubject(e.target.value)} />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <Label>Message</Label>
+                <Textarea rows={8} value={emailMessage} onChange={(e) => setEmailMessage(e.target.value)} />
+              </div>
+
+              <Button
+                className="w-full"
+                onClick={() => sendReminderMutation.mutate()}
+                disabled={sendReminderMutation.isPending || (sendChannels.includes("email") && !selectedSmtp) || sendChannels.length === 0}
+              >
+                {sendReminderMutation.isPending ? "Sending..." : `Send via ${sendChannels.join(" & ")}`}
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -16,6 +16,7 @@ import CreateInvoice from "@/pages/create-invoice";
 import EditInvoice from "@/pages/edit-invoice";
 import Services from "@/pages/services";
 import Reminders from "@/pages/reminders";
+import Compliance from "@/pages/compliance";
 import Reports from "@/pages/reports";
 import Emails from "@/pages/emails";
 import GeneralSettings from "@/pages/settings";
@@ -35,6 +36,7 @@ function Router() {
       <Route path="/invoices/:id" component={InvoiceDetail} />
       <Route path="/services" component={Services} />
       <Route path="/reminders" component={Reminders} />
+      <Route path="/compliance" component={Compliance} />
       <Route path="/reports" component={Reports} />
       <Route path="/emails" component={Emails} />
       <Route path="/settings" component={GeneralSettings} />

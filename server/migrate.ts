@@ -251,6 +251,8 @@ export async function runMigrations() {
           ALTER TABLE customers RENAME COLUMN address TO residential_address;
         END IF;
       END $$;
+
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS includes_meta JSONB DEFAULT '{}';
     `);
 
     console.log("All tables created successfully");

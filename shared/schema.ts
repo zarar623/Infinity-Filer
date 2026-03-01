@@ -171,6 +171,11 @@ export interface InvoiceItem {
   currency_tax: boolean;
 }
 
+export interface IncludeMeta {
+  status: "pending" | "delivered";
+  note: string;
+}
+
 export interface Order {
   id: number;
   order_number: string;
@@ -184,6 +189,7 @@ export interface Order {
   status: string;
   formation_date: string;
   includes: string[];
+  includes_meta: Record<string, IncludeMeta>;
   referral_name: string;
   created_at: string;
 }

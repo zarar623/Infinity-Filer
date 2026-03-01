@@ -8,11 +8,11 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { ArrowLeft, Plus, FileText, StickyNote, Calendar, Download, Trash2, Upload, CloudOff, Cloud, Eye, Pencil } from "lucide-react";
-import type { Order, OrderNote, OrderDocument, Invoice, InvoiceItem, Customer } from "@shared/schema";
+import { ArrowLeft, Plus, FileText, StickyNote, Calendar, Download, Trash2, Upload, CloudOff, Cloud, Eye, Pencil, CheckCircle2, Clock, MessageSquare } from "lucide-react";
+import type { Order, OrderNote, OrderDocument, Invoice, InvoiceItem, Customer, IncludeMeta } from "@shared/schema";
 import CustomerFormFields from "@/components/customer-form-fields";
 
 export default function OrderDetail() {
@@ -32,6 +32,10 @@ export default function OrderDetail() {
     referred_by: "", notes: ""
   });
 
+  const [confirmDialog, setConfirmDialog] = useState<{ open: boolean; item: string; newStatus: "pending" | "delivered" }>({ open: false, item: "", newStatus: "delivered" });
+  const [noteDialog, setNoteDialog] = useState<{ open: boolean; item: string }>({ open: false, item: "" });
+  const [includeNote, setIncludeNote] = useState("");
+
   const { data: order, isLoading } = useQuery<Order>({ queryKey: [`/api/orders/${id}`], enabled: !!id });
   const { data: notes = [] } = useQuery<OrderNote[]>({ queryKey: [`/api/orders/${id}/notes`], enabled: !!id });
   const { data: documents = [] } = useQuery<OrderDocument[]>({ queryKey: [`/api/orders/${id}/documents`], enabled: !!id });
@@ -50,6 +54,16 @@ export default function OrderDetail() {
     queryKey: [`/api/customers/${order?.customer_id}`],
     enabled: !!order?.customer_id,
   });
+
+  const includesMeta: Record<string, IncludeMeta> = order?.includes_meta || {};
+
+  const getIncludeStatus = (item: string): "pending" | "delivered" => {
+    return includesMeta[item]?.status || "pending";
+  };
+
+  const getIncludeNote = (item: string): string => {
+    return includesMeta[item]?.note || "";
+  };
 
   const updateMutation = useMutation({
     mutationFn: async (data: Partial<Order>) => {
@@ -143,6 +157,40 @@ export default function OrderDetail() {
     }
   };
 
+  const handleToggleStatus = (item: string) => {
+    const currentStatus = getIncludeStatus(item);
+    const newStatus = currentStatus === "pending" ? "delivered" : "pending";
+    setConfirmDialog({ open: true, item, newStatus });
+  };
+
+  const confirmStatusChange = () => {
+    const { item, newStatus } = confirmDialog;
+    const updated = { ...includesMeta };
+    updated[item] = {
+      status: newStatus,
+      note: updated[item]?.note || "",
+    };
+    updateMutation.mutate({ includes_meta: updated } as any);
+    setConfirmDialog({ open: false, item: "", newStatus: "delivered" });
+  };
+
+  const openNoteDialog = (item: string) => {
+    setIncludeNote(getIncludeNote(item));
+    setNoteDialog({ open: true, item });
+  };
+
+  const saveIncludeNote = () => {
+    const { item } = noteDialog;
+    const updated = { ...includesMeta };
+    updated[item] = {
+      status: updated[item]?.status || "pending",
+      note: includeNote,
+    };
+    updateMutation.mutate({ includes_meta: updated } as any);
+    setNoteDialog({ open: false, item: "" });
+    setIncludeNote("");
+  };
+
   if (isLoading) return <div className="p-6"><Skeleton className="h-64" /></div>;
   if (!order) return <div className="p-6">Order not found</div>;
 
@@ -190,12 +238,12 @@ export default function OrderDetail() {
               <p className="text-sm font-medium">{order.company_name}</p>
             </div>
             <div><p className="text-xs text-muted-foreground">Customer</p><p className="text-sm">{order.customer_name}</p></div>
-            <div>
+            <div className="overflow-hidden">
               <p className="text-xs text-muted-foreground">Services ({allServices.length})</p>
               {allServices.length > 0 ? (
-                <div className="flex flex-wrap gap-1 mt-1">
+                <div className="flex flex-wrap gap-1 mt-1 max-w-full">
                   {allServices.map((svc, i) => (
-                    <Badge key={i} variant="outline" className="text-xs font-normal">{svc}</Badge>
+                    <Badge key={i} variant="outline" className="text-xs font-normal max-w-full truncate">{svc}</Badge>
                   ))}
                 </div>
               ) : (
@@ -215,16 +263,6 @@ export default function OrderDetail() {
               </Link>
             </div>
             <div><p className="text-xs text-muted-foreground">Created</p><p className="text-sm">{new Date(order.created_at).toLocaleDateString()}</p></div>
-            {order.includes && order.includes.length > 0 && (
-              <div>
-                <p className="text-xs text-muted-foreground mb-1">What's Included</p>
-                <ul className="list-disc list-inside space-y-0.5">
-                  {order.includes.map((inc, i) => (
-                    <li key={i} className="text-xs text-foreground">{inc}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
             <div>
               <Label className="text-xs">Formation Date</Label>
               <Input
@@ -238,6 +276,86 @@ export default function OrderDetail() {
         </Card>
 
         <div className="lg:col-span-2 space-y-6">
+          {order.includes && order.includes.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4" />
+                  What's Included
+                  <span className="text-xs font-normal text-muted-foreground ml-auto">
+                    {order.includes.filter(inc => getIncludeStatus(inc) === "delivered").length}/{order.includes.length} delivered
+                  </span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-2">
+                  {order.includes.map((inc, i) => {
+                    const status = getIncludeStatus(inc);
+                    const note = getIncludeNote(inc);
+                    const isDelivered = status === "delivered";
+                    return (
+                      <div
+                        key={i}
+                        className={`flex items-start gap-3 p-3 rounded-lg border-l-4 ${
+                          isDelivered
+                            ? "border-l-green-500 bg-green-50 dark:bg-green-950/20"
+                            : "border-l-red-500 bg-red-50 dark:bg-red-950/20"
+                        }`}
+                      >
+                        <button
+                          onClick={() => handleToggleStatus(inc)}
+                          className={`mt-0.5 shrink-0 rounded-full p-0.5 transition-colors ${
+                            isDelivered
+                              ? "text-green-600 hover:text-green-700"
+                              : "text-red-500 hover:text-red-600"
+                          }`}
+                          title={isDelivered ? "Mark as pending" : "Mark as delivered"}
+                        >
+                          {isDelivered ? (
+                            <CheckCircle2 className="h-5 w-5" />
+                          ) : (
+                            <Clock className="h-5 w-5" />
+                          )}
+                        </button>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className={`text-sm font-medium ${isDelivered ? "text-green-800 dark:text-green-300" : "text-red-800 dark:text-red-300"}`}>
+                              {inc}
+                            </span>
+                            <Badge
+                              variant="outline"
+                              className={`text-[10px] px-1.5 py-0 ${
+                                isDelivered
+                                  ? "border-green-300 text-green-700 dark:border-green-700 dark:text-green-400"
+                                  : "border-red-300 text-red-700 dark:border-red-700 dark:text-red-400"
+                              }`}
+                            >
+                              {isDelivered ? "Delivered" : "Pending"}
+                            </Badge>
+                          </div>
+                          {note && (
+                            <p className="text-xs text-muted-foreground mt-1 italic">
+                              {note}
+                            </p>
+                          )}
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 shrink-0"
+                          onClick={() => openNoteDialog(inc)}
+                          title={note ? "Edit note" : "Add note"}
+                        >
+                          <MessageSquare className={`h-3.5 w-3.5 ${note ? "text-primary" : "text-muted-foreground"}`} />
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           {invoice && (
             <Card>
               <CardHeader><CardTitle className="text-lg flex items-center gap-2"><FileText className="h-4 w-4" />Invoice Details</CardTitle></CardHeader>
@@ -431,6 +549,54 @@ export default function OrderDetail() {
           >
             {updateCustomerMutation.isPending ? "Saving..." : "Save Changes"}
           </Button>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={confirmDialog.open} onOpenChange={(open) => setConfirmDialog(prev => ({ ...prev, open }))}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Confirm Status Change</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Are you sure you want to mark <span className="font-semibold text-foreground">"{confirmDialog.item}"</span> as{" "}
+            <span className={`font-semibold ${confirmDialog.newStatus === "delivered" ? "text-green-600" : "text-red-600"}`}>
+              {confirmDialog.newStatus}
+            </span>?
+          </p>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setConfirmDialog(prev => ({ ...prev, open: false }))}>
+              Cancel
+            </Button>
+            <Button
+              onClick={confirmStatusChange}
+              className={confirmDialog.newStatus === "delivered" ? "bg-green-600 hover:bg-green-700" : "bg-red-600 hover:bg-red-700"}
+            >
+              {confirmDialog.newStatus === "delivered" ? "Mark Delivered" : "Mark Pending"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={noteDialog.open} onOpenChange={(open) => { setNoteDialog(prev => ({ ...prev, open })); if (!open) setIncludeNote(""); }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Note for "{noteDialog.item}"</DialogTitle>
+          </DialogHeader>
+          <textarea
+            className="w-full rounded-md border p-2 text-sm bg-background"
+            rows={3}
+            placeholder="Add a note for this service item..."
+            value={includeNote}
+            onChange={(e) => setIncludeNote(e.target.value)}
+          />
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => { setNoteDialog(prev => ({ ...prev, open: false })); setIncludeNote(""); }}>
+              Cancel
+            </Button>
+            <Button onClick={saveIncludeNote}>
+              Save Note
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

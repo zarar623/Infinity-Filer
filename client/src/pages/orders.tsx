@@ -232,9 +232,9 @@ export default function Orders() {
                             <Badge variant="outline" className="text-xs">Ref: {order.referral_name}</Badge>
                           )}
                         </div>
-                        <div className="mt-1">
+                        <div className="mt-1 overflow-hidden">
                           {displayServices.length <= 1 ? (
-                            <p className="text-xs text-muted-foreground">
+                            <p className="text-xs text-muted-foreground truncate">
                               {displayServices[0] || "No service"}
                               {order.state ? ` | ${order.state}` : ""}
                               {" | "}{order.invoice_number}
@@ -242,14 +242,14 @@ export default function Orders() {
                             </p>
                           ) : (
                             <>
-                              <div className="flex flex-wrap gap-1 mb-0.5">
+                              <div className="flex flex-wrap gap-1 mb-0.5 max-w-full overflow-hidden">
                                 {displayServices.map((svc, i) => (
-                                  <Badge key={i} variant="outline" className="text-[10px] font-normal px-1.5 py-0">
+                                  <Badge key={i} variant="outline" className="text-[10px] font-normal px-1.5 py-0 shrink-0 max-w-full truncate">
                                     {svc}
                                   </Badge>
                                 ))}
                               </div>
-                              <p className="text-xs text-muted-foreground">
+                              <p className="text-xs text-muted-foreground truncate">
                                 {order.state ? `${order.state} | ` : ""}
                                 {order.invoice_number}
                                 {" | "}{new Date(order.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
